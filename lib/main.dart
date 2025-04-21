@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:camera/camera.dart';
+import 'package:firebase_core/firebase_core.dart'; // ✅ added
+import 'firebase_options.dart'; // ✅ added
+
 // Import the respective pages
 import 'events.dart';
 import 'navigation.dart';
@@ -9,6 +12,9 @@ import 'about.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp( // ✅ Firebase initialization
+    options: DefaultFirebaseOptions.currentPlatform,
+  );
   final cameras = await availableCameras();
   runApp(MyApp(cameras: cameras));
 }
@@ -16,7 +22,7 @@ void main() async {
 class MyApp extends StatelessWidget {
   final List<CameraDescription> cameras;
 
-  const MyApp({Key? key, required this.cameras}) : super(key: key);
+  const MyApp({super.key, required this.cameras});
 
   @override
   Widget build(BuildContext context) {
@@ -35,7 +41,7 @@ class MyApp extends StatelessWidget {
 class LocationSearchPage extends StatefulWidget {
   final List<CameraDescription> cameras;
 
-  const LocationSearchPage({Key? key, required this.cameras}) : super(key: key);
+  const LocationSearchPage({super.key, required this.cameras});
 
   @override
   _LocationSearchPageState createState() => _LocationSearchPageState();
@@ -52,7 +58,6 @@ class _LocationSearchPageState extends State<LocationSearchPage> {
   }
 
   void _navigateToPage(BuildContext context, Widget page) {
-    // Close the keyboard and remove focus before navigating
     searchFocusNode.unfocus();
     Navigator.push(
       context,
@@ -68,7 +73,6 @@ class _LocationSearchPageState extends State<LocationSearchPage> {
         },
       ),
     ).then((_) {
-      // Ensure the keyboard is closed and focus is removed when returning
       searchFocusNode.unfocus();
     });
   }
@@ -83,14 +87,13 @@ class _LocationSearchPageState extends State<LocationSearchPage> {
           children: [
             Stack(
               children: [
-                // Logo and title centered
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Image.asset(
-                        'assets/small_logo.png', // Change this path as needed
+                        'assets/small_logo.png',
                         height: 40,
                       ),
                       const SizedBox(width: 8),
@@ -105,7 +108,6 @@ class _LocationSearchPageState extends State<LocationSearchPage> {
                     ],
                   ),
                 ),
-                // Hamburger menu at the top-right
                 Positioned(
                   right: 16.0,
                   top: 8.0,
@@ -119,7 +121,6 @@ class _LocationSearchPageState extends State<LocationSearchPage> {
               ],
             ),
 
-            // Search bar
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
               child: Container(
@@ -134,7 +135,7 @@ class _LocationSearchPageState extends State<LocationSearchPage> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: TextField(
-                        focusNode: searchFocusNode, // Attach the FocusNode
+                        focusNode: searchFocusNode,
                         decoration: InputDecoration(
                           hintText: 'Search Location',
                           hintStyle: TextStyle(color: Colors.grey[500]),
@@ -150,12 +151,10 @@ class _LocationSearchPageState extends State<LocationSearchPage> {
 
             const Spacer(),
 
-            // Bottom buttons
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16.0),
               child: Row(
                 children: [
-                  // AR Button
                   Expanded(
                     child: ElevatedButton.icon(
                       icon: const Icon(Icons.view_in_ar, color: Colors.white),
@@ -176,7 +175,6 @@ class _LocationSearchPageState extends State<LocationSearchPage> {
                     ),
                   ),
                   const SizedBox(width: 12),
-                  // Events Button
                   Expanded(
                     child: ElevatedButton.icon(
                       icon: const Icon(Icons.event, color: Colors.white),
@@ -202,7 +200,6 @@ class _LocationSearchPageState extends State<LocationSearchPage> {
 
             const SizedBox(height: 12),
 
-            // Open Map Button
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16.0),
               child: SizedBox(
@@ -239,7 +236,7 @@ class _LocationSearchPageState extends State<LocationSearchPage> {
 
   Widget _buildDrawer(BuildContext context) {
     return Drawer(
-      width: MediaQuery.of(context).size.width * 0.6, // Set drawer width to 60% of the screen
+      width: MediaQuery.of(context).size.width * 0.6,
       child: ListView(
         padding: EdgeInsets.zero,
         children: [

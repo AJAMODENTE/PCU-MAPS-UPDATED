@@ -1,0 +1,30 @@
+{
+  "project_info": {
+    "project_number": "922913954447",
+    "firebase_url": "https://pcu-maps-5d985-default-rtdb.asia-southeast1.firebasedatabase.app",
+    "project_id": "pcu-maps-5d985",
+    "storage_bucket": "pcu-maps-5d985.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:922913954447:android:8eb58f4cef9161bb7b2efa",
+        "android_client_info": {
+          "package_name": "com.example.testthree"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBoU7Z_GZVauDorwMw9ZEEzjH840x2cSzU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
