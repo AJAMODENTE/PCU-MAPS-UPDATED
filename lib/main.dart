@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:camera/camera.dart';
-import 'package:firebase_core/firebase_core.dart'; // ✅ added
-import 'firebase_options.dart'; // ✅ added
+import 'package:firebase_core/firebase_core.dart';
+import 'firebase_options.dart';
+import 'package:lottie/lottie.dart';
 
-// Import the respective pages
 import 'events.dart';
 import 'navigation.dart';
 import 'augmentedReality.dart';
@@ -12,7 +12,7 @@ import 'about.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp( // ✅ Firebase initialization
+  await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
   );
   final cameras = await availableCameras();
@@ -83,152 +83,145 @@ class _LocationSearchPageState extends State<LocationSearchPage> {
       key: scaffoldKey,
       endDrawer: _buildDrawer(context),
       body: SafeArea(
-        child: Column(
-          children: [
-            Stack(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            return SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                child: IntrinsicHeight(
+                  child: Column(
                     children: [
-                      Image.asset(
-                        'assets/small_logo.png',
-                        height: 40,
+                      // Header
+                      Stack(
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Image.asset('assets/small_logo.png', height: 40),
+                                const SizedBox(width: 8),
+                                const Text(
+                                  'PCU Maps',
+                                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.black),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Positioned(
+                            right: 16.0,
+                            top: 8.0,
+                            child: IconButton(
+                              icon: Icon(Icons.menu, color: Colors.grey[800]),
+                              onPressed: () {
+                                scaffoldKey.currentState?.openEndDrawer();
+                              },
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 8),
-                      const Text(
-                        'PCU Maps',
-                        style: TextStyle(
-                          fontSize: 24,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.black,
+
+                      const SizedBox(height: 30),
+
+                      // Lottie animation
+                      Lottie.asset(
+                        'assets/animations/animation1.json',
+                        width: 350,
+                        height: 300,
+                        repeat: true,
+                      ),
+
+                      // Intro text
+                      const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 40.0, vertical: 12.0),
+                        child: Column(
+                          children: [
+                            Text(
+                              "Explore your campus with ease",
+                              style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+                              textAlign: TextAlign.center,
+                            ),
+                            SizedBox(height: 8),
+                            Text(
+                              "PCUmaps helps you navigate Philippine Christian University - Dasmariñas with AR guidance, so you never get lost again",
+                              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
+                              textAlign: TextAlign.center,
+                            ),
+                          ],
                         ),
                       ),
+
+                      const Spacer(),
+
+                      // Action buttons
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16.0),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: ElevatedButton.icon(
+                                icon: const Icon(Icons.view_in_ar, color: Colors.white),
+                                label: const Text('AR', style: TextStyle(color: Colors.white)),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.blue,
+                                  padding: const EdgeInsets.symmetric(vertical: 14),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
+                                ),
+                                onPressed: () {
+                                  _navigateToPage(context, AugmentedRealityPage(cameras: widget.cameras));
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: ElevatedButton.icon(
+                                icon: const Icon(Icons.event, color: Colors.white),
+                                label: const Text('Events', style: TextStyle(color: Colors.white)),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.blue,
+                                  padding: const EdgeInsets.symmetric(vertical: 14),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
+                                ),
+                                onPressed: () {
+                                  _navigateToPage(context, const EventsPage());
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+
+                      const SizedBox(height: 12),
+
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16.0),
+                        child: SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            icon: Icon(Icons.location_on_outlined, color: Colors.blue[600]),
+                            label: Text(
+                              'Open Map',
+                              style: TextStyle(color: Colors.blue[600], fontWeight: FontWeight.bold),
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              side: BorderSide(color: Colors.blue[600]!),
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
+                            ),
+                            onPressed: () {
+                              _navigateToPage(context, NavigationPage());
+                            },
+                          ),
+                        ),
+                      ),
+
+                      const SizedBox(height: 30),
                     ],
                   ),
                 ),
-                Positioned(
-                  right: 16.0,
-                  top: 8.0,
-                  child: IconButton(
-                    icon: Icon(Icons.menu, color: Colors.grey[800]),
-                    onPressed: () {
-                      scaffoldKey.currentState?.openEndDrawer();
-                    },
-                  ),
-                ),
-              ],
-            ),
-
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
-              child: Container(
-                decoration: BoxDecoration(
-                  color: Colors.grey[100],
-                  borderRadius: BorderRadius.circular(50),
-                ),
-                child: Row(
-                  children: [
-                    const SizedBox(width: 16),
-                    Icon(Icons.search, color: Colors.grey[600]),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextField(
-                        focusNode: searchFocusNode,
-                        decoration: InputDecoration(
-                          hintText: 'Search Location',
-                          hintStyle: TextStyle(color: Colors.grey[500]),
-                          border: InputBorder.none,
-                          contentPadding: const EdgeInsets.symmetric(vertical: 15),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
               ),
-            ),
-
-            const Spacer(),
-
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16.0),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: ElevatedButton.icon(
-                      icon: const Icon(Icons.view_in_ar, color: Colors.white),
-                      label: const Text(
-                        'AR',
-                        style: TextStyle(color: Colors.white),
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.blue,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(30),
-                        ),
-                      ),
-                      onPressed: () {
-                        _navigateToPage(context, AugmentedRealityPage(cameras: widget.cameras));
-                      },
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: ElevatedButton.icon(
-                      icon: const Icon(Icons.event, color: Colors.white),
-                      label: const Text(
-                        'Events',
-                        style: TextStyle(color: Colors.white),
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.blue,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(30),
-                        ),
-                      ),
-                      onPressed: () {
-                        _navigateToPage(context, const EventsPage());
-                      },
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 12),
-
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16.0),
-              child: SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  icon: Icon(Icons.location_on_outlined, color: Colors.blue[600]),
-                  label: Text(
-                    'Open Map',
-                    style: TextStyle(
-                      color: Colors.blue[600],
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  style: OutlinedButton.styleFrom(
-                    side: BorderSide(color: Colors.blue[600]!),
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(30),
-                    ),
-                  ),
-                  onPressed: () {
-                    _navigateToPage(context, NavigationPage());
-                  },
-                ),
-              ),
-            ),
-
-            const SizedBox(height: 20),
-          ],
+            );
+          },
         ),
       ),
     );
@@ -241,16 +234,11 @@ class _LocationSearchPageState extends State<LocationSearchPage> {
         padding: EdgeInsets.zero,
         children: [
           DrawerHeader(
-            decoration: const BoxDecoration(
-              color: Colors.white,
-            ),
+            decoration: const BoxDecoration(color: Colors.white),
             child: Center(
               child: Padding(
                 padding: const EdgeInsets.only(left: 1.0),
-                child: Image.asset(
-                  'assets/logo.png',
-                  height: 80,
-                ),
+                child: Image.asset('assets/logo.png', height: 80),
               ),
             ),
           ),
@@ -263,7 +251,7 @@ class _LocationSearchPageState extends State<LocationSearchPage> {
           _buildDrawerItem(context, Icons.navigation, 'Navigation', null, () {
             _navigateToPage(context, NavigationPage());
           }),
-          _buildDrawerItem(context, Icons.view_in_ar, 'Augmented reality', null, () {
+          _buildDrawerItem(context, Icons.view_in_ar, 'Augmented Reality', null, () {
             _navigateToPage(context, AugmentedRealityPage(cameras: widget.cameras));
           }),
           _buildDrawerItem(context, Icons.settings, 'Settings', null, () {
