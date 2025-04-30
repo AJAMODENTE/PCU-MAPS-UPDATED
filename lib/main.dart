@@ -5,7 +5,7 @@ import 'firebase_options.dart';
 import 'package:lottie/lottie.dart';
 
 import 'events.dart';
-import 'navigation.dart';
+import 'maps/campus_map.dart';
 import 'augmentedReality.dart';
 import 'settings.dart';
 import 'about.dart';
@@ -209,7 +209,7 @@ class _LocationSearchPageState extends State<LocationSearchPage> {
                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
                             ),
                             onPressed: () {
-                              _navigateToPage(context, NavigationPage());
+                              _navigateToPage(context, CampusMap());
                             },
                           ),
                         ),
@@ -249,7 +249,7 @@ class _LocationSearchPageState extends State<LocationSearchPage> {
             _navigateToPage(context, const EventsPage());
           }),
           _buildDrawerItem(context, Icons.navigation, 'Navigation', null, () {
-            _navigateToPage(context, NavigationPage());
+            _navigateToPage(context, CampusMap());
           }),
           _buildDrawerItem(context, Icons.view_in_ar, 'Augmented Reality', null, () {
             _navigateToPage(context, AugmentedRealityPage(cameras: widget.cameras));

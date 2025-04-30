@@ -30,14 +30,22 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  camera: ^0.10.0
-  flutter_map: ^4.0.0
-  firebase_core: ^2.27.0
-  firebase_database: ^10.4.0
-  cloud_firestore: ^4.10.0
+  sqflite: ^2.0.0+3
+  camera: ^0.11.1
+  flutter_map: ^7.0.0-dev.1
+  vector_map_tiles: ^8.0.0
+  path_provider: ^2.0.11
+  latlong2: ^0.9.1
+  firebase_core: ^3.13.0
+  firebase_database: ^11.3.5
+  cloud_firestore: ^5.6.7
   flutter_compass: ^0.8.1
-  geolocator: ^9.0.2
+  geolocator: ^14.0.0
   lottie: ^3.0.0
+  archive: ^4.0.7
+  http: ^1.2.0
+  dio: ^5.4.1
+  
 
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
@@ -98,6 +106,7 @@ flutter:
      - assets/animations/animation6.json
      - assets/animations/animation7.json
      - assets/animations/animation8.json
+     - assets/campus.mbtiles
      
   #   - images/a_dot_ham.jpeg
 
