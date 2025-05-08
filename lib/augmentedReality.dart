@@ -27,7 +27,7 @@ class MyApp extends StatelessWidget {
 class AugmentedRealityPage extends StatefulWidget {
   final List<CameraDescription> cameras;
 
-  const AugmentedRealityPage({Key? key, required this.cameras}) : super(key: key);
+  const AugmentedRealityPage({super.key, required this.cameras});
 
   @override
   State<AugmentedRealityPage> createState() => _AugmentedRealityPageState();

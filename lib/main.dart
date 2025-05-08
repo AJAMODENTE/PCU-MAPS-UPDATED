@@ -95,7 +95,7 @@ class _LocationSearchPageState extends State<LocationSearchPage> {
                       Stack(
                         children: [
                           Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+                            padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 16.0),
                             child: Row(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
@@ -110,12 +110,18 @@ class _LocationSearchPageState extends State<LocationSearchPage> {
                           ),
                           Positioned(
                             right: 16.0,
-                            top: 8.0,
-                            child: IconButton(
-                              icon: Icon(Icons.menu, color: Colors.grey[800]),
-                              onPressed: () {
-                                scaffoldKey.currentState?.openEndDrawer();
-                              },
+                            // Adjusted to align vertically with the logo
+                            top: 12.0, // Reduced to move the menu icon up to align with logo
+                            child: Container(
+                              padding: EdgeInsets.zero,
+                              child: IconButton(
+                                icon: Icon(Icons.menu, color: Colors.grey[800]),
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(),
+                                onPressed: () {
+                                  scaffoldKey.currentState?.openEndDrawer();
+                                },
+                              ),
                             ),
                           ),
                         ],
@@ -143,7 +149,7 @@ class _LocationSearchPageState extends State<LocationSearchPage> {
                             ),
                             SizedBox(height: 8),
                             Text(
-                              "PCUmaps helps you navigate Philippine Christian University - Dasmariñas with AR guidance, so you never get lost again",
+                              "PCU Maps helps you navigate Philippine Christian University - Dasmariñas with Mapping and AR guidance, so you never get lost again",
                               style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
                               textAlign: TextAlign.center,
                             ),
@@ -215,7 +221,7 @@ class _LocationSearchPageState extends State<LocationSearchPage> {
                         ),
                       ),
 
-                      const SizedBox(height: 30),
+                      const SizedBox(height: 30), // Kept consistent with the top spacing
                     ],
                   ),
                 ),
@@ -233,8 +239,10 @@ class _LocationSearchPageState extends State<LocationSearchPage> {
       child: ListView(
         padding: EdgeInsets.zero,
         children: [
-          DrawerHeader(
-            decoration: const BoxDecoration(color: Colors.white),
+          // Increase the height of the Container by adjusting padding and adding more space for the logo
+          Container(
+            padding: const EdgeInsets.symmetric(vertical: 40.0), // Increased from 24.0 to 40.0
+            color: Colors.white,
             child: Center(
               child: Padding(
                 padding: const EdgeInsets.only(left: 1.0),

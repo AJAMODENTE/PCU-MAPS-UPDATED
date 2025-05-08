@@ -3,20 +3,22 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:flutter_compass/flutter_compass.dart';
+import 'package:flutter/scheduler.dart' show SchedulerBinding;
+import 'map_search.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
 import 'dart:async';
 import 'dart:math';
 
 class CampusMap extends StatefulWidget {
-  const CampusMap({Key? key}) : super(key: key);
+  const CampusMap({super.key});
 
   @override
   _CampusMapState createState() => _CampusMapState();
 }
 
 class _CampusMapState extends State<CampusMap> {
-  final LatLng? _fallbackCenter = const LatLng(14.6091, 121.0223); // Only used as fallback
+  final LatLng _fallbackCenter = const LatLng(14.6091, 121.0223); // Only used as fallback
   
   final MapController _mapController = MapController();
   final List<Marker> _markers = [];
@@ -38,8 +40,13 @@ class _CampusMapState extends State<CampusMap> {
   List<LatLng> _originalRoutePoints = [];
   List<LatLng> _remainingRoutePoints = [];
   LatLng? _destinationPoint;
-  double _arrivalThreshold = 20; // meters
+  final double _arrivalThreshold = 20; // meters
   bool _mapInitiallyMoved = false;
+
+  // Search state variables
+  List<Map<String, dynamic>> _searchResults = [];
+  bool _isSearching = false;
+  String? _selectedLocationName;
 
   @override
   void initState() {
@@ -110,48 +117,89 @@ class _CampusMapState extends State<CampusMap> {
         distanceFilter: 5,
       ),
     ).listen((Position position) {
-      setState(() {
-        _currentUserLocation = LatLng(position.latitude, position.longitude);
+      // Check if the widget is still mounted before calling setState
+      if (mounted) {
+        setState(() {
+          _currentUserLocation = LatLng(position.latitude, position.longitude);
+          
+          // Update navigation path if we're in navigation mode
+          if (_isNavigating && _remainingRoutePoints.isNotEmpty) {
+            _updateNavigationPath(_currentUserLocation!);
+          }
+        });
         
-        // Update navigation path if we're in navigation mode
-        if (_isNavigating && _remainingRoutePoints.isNotEmpty) {
-          _updateNavigationPath(_currentUserLocation!);
+        // Only center the map if we're in follow mode or actively navigating
+        if ((_followUser || _isNavigating) && _currentUserLocation != null) {
+          _mapController.move(_currentUserLocation!, _currentZoom);
         }
-      });
-      
-      // Only center the map if we're in follow mode or actively navigating
-      if ((_followUser || _isNavigating) && _currentUserLocation != null) {
-        _mapController.move(_currentUserLocation!, _currentZoom);
+        
+        // Check if user has reached destination
+        if (_isNavigating && _destinationPoint != null) {
+          _checkArrival(_currentUserLocation!, _destinationPoint!);
+        }
       }
-      
-      // Check if user has reached destination
-      if (_isNavigating && _destinationPoint != null) {
-        _checkArrival(_currentUserLocation!, _destinationPoint!);
-      }
+    }, onError: (e) {
+      debugPrint('Position stream error: $e');
     });
   }
 
   void _initializeCompass() {
-    _compassSubscription = FlutterCompass.events?.listen((event) {
-      setState(() {
-        _currentHeading = event.heading;
+    try {
+      _compassSubscription = FlutterCompass.events?.listen((event) {
+        // Check if the widget is still mounted before calling setState
+        if (mounted) {
+          setState(() {
+            _currentHeading = event.heading;
+          });
+        }
+      }, onError: (e) {
+        debugPrint('Compass error: $e');
       });
-    });
+    } catch (e) {
+      debugPrint('Error initializing compass: $e');
+    }
   }
 
-  // Simple search implementation - update to search OpenStreetMap instead of campus locations
+  // Updated search implementation that uses the correct callback signature
   void _searchCampus(String query) {
-    if (query.isEmpty) return;
+    // First clear any previous search results
+    setState(() {
+      _searchResults = [];
+      _isSearching = true;
+    });
     
-    // Since we don't have predefined campus locations, just show a message
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Searching OpenStreetMap not implemented yet'))
+    // Create the MapSearch instance with the correct callback signature
+    final mapSearch = MapSearch(
+      context, 
+      (LatLng selectedLocation) {
+        // Hide search results when a location is selected
+        setState(() {
+          _searchResults = [];
+          _isSearching = false;
+          _destinationPoint = selectedLocation;
+        });
+        
+        // Move the map to the found location
+        _mapController.move(selectedLocation, 18.0);
+        
+        // Automatically start navigation to the selected location
+        if (_currentUserLocation != null) {
+          _getWalkingPathTo(selectedLocation);
+        } else {
+          // If user location isn't available, show an error message
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Please wait for your location to be determined'),
+            ),
+          );
+          
+          _getCurrentLocation();
+        }
+      },
     );
-    
-    // In a real app, you would:
-    // 1. Call the OpenStreetMap Nominatim API or similar geocoding service
-    // 2. Display the results in a list
-    // 3. Allow the user to select a result to navigate to
+
+    // Call performSearch and handle the results 
+    mapSearch.performSearch(query);
   }
 
   // Enhanced walking path generation that uses OSRM for accurate road-following routes
@@ -247,7 +295,7 @@ class _CampusMapState extends State<CampusMap> {
       }
     } catch (e) {
       debugPrint('Exception during OSRM API call: $e');
-      throw e;
+      rethrow;
     }
   }
   
@@ -350,6 +398,15 @@ class _CampusMapState extends State<CampusMap> {
     );
   }
   
+  // Calculate distance along the remaining path
+  double _calculatePathDistance(List<LatLng> pathPoints) {
+    double totalDistance = 0;
+    for (int i = 0; i < pathPoints.length - 1; i++) {
+      totalDistance += _calculateDistance(pathPoints[i], pathPoints[i + 1]);
+    }
+    return totalDistance;
+  }
+  
   // Check if user has arrived at destination
   void _checkArrival(LatLng userLocation, LatLng destination) {
     double distance = _calculateDistance(userLocation, destination);
@@ -396,8 +453,13 @@ class _CampusMapState extends State<CampusMap> {
 
   @override
   void dispose() {
-    _positionStreamSubscription?.cancel();
-    _compassSubscription?.cancel();
+    // Ensure all subscriptions are properly cancelled
+    if (_positionStreamSubscription != null) {
+      _positionStreamSubscription!.cancel();
+    }
+    if (_compassSubscription != null) {
+      _compassSubscription!.cancel();
+    }
     _mapController.dispose();
     super.dispose();
   }
@@ -406,7 +468,23 @@ class _CampusMapState extends State<CampusMap> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Campus Map'),
+        title: !_isNavigating
+          ? TextField(
+              decoration: const InputDecoration(
+                hintText: 'Search for locations',
+                prefixIcon: Icon(Icons.search),
+                fillColor: Colors.white,
+                filled: true,
+                contentPadding: EdgeInsets.symmetric(vertical: 0),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.all(Radius.circular(8)),
+                ),
+              ),
+              onSubmitted: (value) {
+                _searchCampus(value);
+              },
+            )
+          : const Text('Navigation'),
         actions: [
           IconButton(
             icon: Icon(_followUser ? Icons.gps_fixed : Icons.gps_not_fixed),
@@ -423,219 +501,247 @@ class _CampusMapState extends State<CampusMap> {
           ),
         ],
       ),
-      body: Column(
+      body: Stack(
         children: [
-          // Show navigation banner when navigating
-          if (_isNavigating)
-            Container(
-              padding: const EdgeInsets.all(8),
-              color: Colors.blue.shade50,
-              child: Row(
-                children: [
-                  const Icon(Icons.navigation, color: Colors.blue),
-                  const SizedBox(width: 8),
-                  const Expanded(child: Text('Navigation in progress...')),
-                  TextButton(
-                    onPressed: _stopNavigation,
-                    child: const Text('CANCEL', style: TextStyle(color: Colors.red)),
-                  ),
-                ],
-              ),
-            ),
-          
-          // Search bar - hide when navigating
-          if (!_isNavigating)
-            Padding(
-              padding: const EdgeInsets.all(8.0),
-              child: TextField(
-                decoration: const InputDecoration(
-                  hintText: 'Search for locations',
-                  prefixIcon: Icon(Icons.search),
-                  border: OutlineInputBorder(),
-                ),
-                onSubmitted: (value) {
-                  _searchCampus(value);
+          // Make map take up the entire body area
+          Positioned.fill(
+            child: FlutterMap(
+              mapController: _mapController,
+              options: MapOptions(
+                initialCenter: _currentUserLocation ?? _fallbackCenter!,
+                initialZoom: _currentZoom,
+                onTap: (tapPosition, point) {
+                  // Show dialog to get directions to this point
+                  showDialog(
+                    context: context,
+                    builder: (context) => AlertDialog(
+                      title: const Text('Selected Location'),
+                      content: const Text('What would you like to do?'),
+                      actions: [
+                        TextButton(
+                          onPressed: () {
+                            Navigator.pop(context);
+                          },
+                          child: const Text('Cancel'),
+                        ),
+                        TextButton(
+                          onPressed: () {
+                            _getWalkingPathTo(point);
+                            Navigator.pop(context);
+                          },
+                          child: const Text('Get Directions'),
+                        ),
+                      ],
+                    ),
+                  );
                 },
+                onPositionChanged: (position, hasGesture) {
+                  setState(() {
+                    _currentZoom = position.zoom;
+                  });
+                },
+                maxZoom: 18.0,
+                interactionOptions: const InteractionOptions(
+                  flags: InteractiveFlag.all,
+                ),
               ),
-            ),
-          
-          // Map
-          Expanded(
-            child: Stack(
               children: [
-                FlutterMap(
-                  mapController: _mapController,
-                  options: MapOptions(
-                    // Use current location as center if available, otherwise fall back to campus center
-                    initialCenter: _currentUserLocation ?? _fallbackCenter!,
-                    initialZoom: _currentZoom,
-                    onTap: (tapPosition, point) {
-                      // Show dialog to get directions to this point
-                      showDialog(
-                        context: context,
-                        builder: (context) => AlertDialog(
-                          title: const Text('Selected Location'),
-                          content: const Text('What would you like to do?'),
-                          actions: [
-                            TextButton(
-                              onPressed: () {
-                                Navigator.pop(context);
-                              },
-                              child: const Text('Cancel'),
-                            ),
-                            TextButton(
-                              onPressed: () {
-                                _getWalkingPathTo(point);
-                                Navigator.pop(context);
-                              },
-                              child: const Text('Get Directions'),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                    onPositionChanged: (position, hasGesture) {
-                      setState(() {
-                        _currentZoom = position.zoom;
-                      });
-                    },
-                    maxZoom: 18.0,
-                    interactionOptions: const InteractionOptions(
-                      // Remove enableScrollWheel and enableMultiFingerGestureRace
-                      // Use flags instead for flutter_map 7.0.0-dev.1
-                      flags: InteractiveFlag.all,
-                    ),
-                  ),
-                  children: [
-                    // Base map layer
-                    TileLayer(
-                      urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                      userAgentPackageName: 'com.example.app',
-                    ),
-                    
-                    // Tegola server layer (uncomment and update URL when your Tegola server is ready)
-                    // TileLayer(
-                    //   urlTemplate: 'http://your-tegola-server-url/maps/your-map-name/{z}/{x}/{y}.pbf',
-                    //   userAgentPackageName: 'com.example.app',
-                    // ),
-                    
-                    // Campus-specific tiles (from assets)
-                    TileLayer(
-                      urlTemplate: 'assets/tiles/school_tiles/{z}/{x}/{y}.png',
-                      userAgentPackageName: 'com.example.app',
-                      tileProvider: AssetTileProvider(),
-                    ),
-                    
-                    // Walking path polyline - improved styling for better visibility
-                    if (_routePoints.isNotEmpty)
-                      PolylineLayer(
-                        polylines: [
-                          Polyline(
-                            points: _routePoints,
-                            color: Colors.blue,
-                            strokeWidth: 5.0,
-                          ),
-                        ],
-                      ),
-                      
-                    // Add start and end markers for the route if _routePoints is not empty
-                    if (_routePoints.isNotEmpty && _destinationPoint != null)
-                      MarkerLayer(
-                        markers: [
-                          // Destination marker
-                          Marker(
-                            point: _destinationPoint!,
-                            child: const Icon(
-                              Icons.place, // Changed from location_on for variety
-                              color: Colors.red,
-                              size: 40,
-                            ),
-                            width: 40,
-                            height: 40,
-                          ),
-                        ],
-                      ),
-                    
-                    // Remove the MarkerLayer for campus POI markers since we're not using them
-                    
-                    // Current user location marker
-                    if (_currentUserLocation != null)
-                      MarkerLayer(
-                        markers: [
-                          Marker(
-                            point: _currentUserLocation!,
-                            child: Container(
-                              decoration: BoxDecoration(
-                                color: Colors.blue.withOpacity(0.7),
-                                shape: BoxShape.circle,
-                                border: Border.all(color: Colors.white, width: 2),
-                              ),
-                              child: _currentHeading != null
-                                  ? Transform.rotate(
-                                      angle: (_currentHeading! * (pi / 180)),
-                                      child: const Icon(
-                                        Icons.navigation,
-                                        color: Colors.white,
-                                        size: 20,
-                                      ),
-                                    )
-                                  : const Icon(
-                                      Icons.my_location,
-                                      color: Colors.white,
-                                      size: 20,
-                                    ),
-                            ),
-                            width: 30,
-                            height: 30,
-                          ),
-                        ],
-                      ),
-                  ],
+                TileLayer(
+                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                  userAgentPackageName: 'com.example.app',
                 ),
                 
-                // Show loading indicator while waiting for location
-                if (_currentUserLocation == null)
-                  const Center(
-                    child: Card(
-                      color: Colors.white,
-                      elevation: 4,
-                      child: Padding(
-                        padding: EdgeInsets.all(16),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            CircularProgressIndicator(),
-                            SizedBox(height: 16),
-                            Text('Getting your location...'),
-                          ],
-                        ),
+                TileLayer(
+                  urlTemplate: 'assets/tiles/school_tiles/{z}/{x}/{y}.png',
+                  userAgentPackageName: 'com.example.app',
+                  tileProvider: AssetTileProvider(),
+                ),
+                
+                if (_routePoints.isNotEmpty)
+                  PolylineLayer(
+                    polylines: [
+                      Polyline(
+                        points: _routePoints,
+                        color: Colors.blue,
+                        strokeWidth: 5.0,
                       ),
-                    ),
+                    ],
+                  ),
+                  
+                if (_routePoints.isNotEmpty && _destinationPoint != null)
+                  MarkerLayer(
+                    markers: [
+                      Marker(
+                        point: _destinationPoint!,
+                        child: const Icon(
+                          Icons.place,
+                          color: Colors.red,
+                          size: 40,
+                        ),
+                        width: 40,
+                        height: 40,
+                      ),
+                    ],
                   ),
                 
-                // Show distance remaining when navigating
-                if (_isNavigating && _currentUserLocation != null && _destinationPoint != null)
-                  Positioned(
-                    bottom: 80,
-                    left: 0,
-                    right: 0,
-                    child: Center(
-                      child: Card(
-                        color: Colors.white,
-                        elevation: 4,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
-                          child: Text(
-                            'Distance remaining: ${_calculateDistance(_currentUserLocation!, _destinationPoint!).toStringAsFixed(0)} meters',
-                            style: const TextStyle(fontWeight: FontWeight.bold),
+                if (_currentUserLocation != null)
+                  MarkerLayer(
+                    markers: [
+                      Marker(
+                        point: _currentUserLocation!,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: Colors.blue.withOpacity(0.7),
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white, width: 2),
                           ),
+                          child: _currentHeading != null
+                              ? Transform.rotate(
+                                  angle: (_currentHeading! * (pi / 180)),
+                                  child: const Icon(
+                                    Icons.navigation,
+                                    color: Colors.white,
+                                    size: 20,
+                                  ),
+                                )
+                              : const Icon(
+                                  Icons.my_location,
+                                  color: Colors.white,
+                                  size: 20,
+                                ),
                         ),
+                        width: 30,
+                        height: 30,
                       ),
-                    ),
+                    ],
                   ),
               ],
             ),
           ),
+          
+          // Distance remaining bubble - floating above the map
+          if (_isNavigating && _currentUserLocation != null && _destinationPoint != null)
+            Positioned(
+              top: 10,  // Position it at the top with a small gap
+              left: 0,
+              right: 0,
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(20),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.2),
+                        blurRadius: 4,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.directions_walk, color: Colors.blue),
+                      const SizedBox(width: 8),
+                      Text(
+                        '${_calculatePathDistance(_remainingRoutePoints).toStringAsFixed(0)} meters remaining',
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            
+          // Search results container - floating above the map
+          if (_isSearching && _searchResults.isNotEmpty)
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: Container(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.of(context).size.height * 0.3,
+                ),
+                child: Card(
+                  margin: const EdgeInsets.symmetric(horizontal: 8.0),
+                  elevation: 4.0,
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: _searchResults.length,
+                    separatorBuilder: (context, index) => const Divider(height: 1),
+                    itemBuilder: (context, index) {
+                      final result = _searchResults[index];
+                      return ListTile(
+                        title: Text(result['name'] ?? 'Unknown location'),
+                        subtitle: Text(result['description'] ?? ''),
+                        leading: const Icon(Icons.place),
+                        onTap: () async {
+                          // Handle selection by calling the MapSearch callback
+                          final location = LatLng(
+                            result['latitude'] as double,
+                            result['longitude'] as double,
+                          );
+                          
+                          setState(() {
+                            _destinationPoint = location;
+                            _selectedLocationName = result['name'];
+                            _searchResults = []; // Clear search results
+                            _isSearching = false;
+                          });
+                          
+                          // First show the destination
+                          _mapController.move(location, 18.0);
+                          
+                          // Show a brief message about the destination
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('Selected: ${_selectedLocationName ?? "Destination"}'),
+                              duration: const Duration(milliseconds: 1500),
+                            ),
+                          );
+                          
+                          // Wait for 1.5 seconds to let the user see the destination
+                          await Future.delayed(const Duration(milliseconds: 1500));
+                          
+                          // Then center the map on the user's location if available
+                          if (_currentUserLocation != null) {
+                            _mapController.move(_currentUserLocation!, 18.0);
+                            
+                            // Short delay before starting navigation
+                            await Future.delayed(const Duration(milliseconds: 500));
+                          }
+                          
+                          // Start navigation
+                          _getWalkingPathTo(location);
+                        },
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+            
+          // Show loading indicator while waiting for location
+          if (_currentUserLocation == null)
+            const Center(
+              child: Card(
+                color: Colors.white,
+                elevation: 4,
+                child: Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      CircularProgressIndicator(),
+                      SizedBox(height: 16),
+                      Text('Getting your location...'),
+                    ],
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
       floatingActionButton: Column(
@@ -647,8 +753,8 @@ class _CampusMapState extends State<CampusMap> {
               onPressed: _stopNavigation,
               heroTag: 'cancelNav',
               backgroundColor: Colors.red,
-              child: const Icon(Icons.close),
               tooltip: 'Cancel navigation',
+              child: const Icon(Icons.close),
             ),
           
           const SizedBox(height: 10),
@@ -670,9 +776,9 @@ class _CampusMapState extends State<CampusMap> {
               }
             },
             heroTag: 'center',
+            tooltip: 'Go to my location',
             // Change icon from home to my_location to better represent functionality
             child: const Icon(Icons.my_location),
-            tooltip: 'Go to my location',
           ),
           const SizedBox(height: 10),
           FloatingActionButton(

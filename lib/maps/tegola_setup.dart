@@ -98,8 +98,7 @@ class TegolaConfig {
     try {
       final response = await http.get(
         Uri.parse(
-          "$tegolaServerUrl/api/route?start_lat=${start.latitude}&start_lng=${start.longitude}" +
-          "&end_lat=${end.latitude}&end_lng=${end.longitude}"
+          "$tegolaServerUrl/api/route?start_lat=${start.latitude}&start_lng=${start.longitude}" "&end_lat=${end.latitude}&end_lng=${end.longitude}"
         )
       ).timeout(const Duration(seconds: 10));
       

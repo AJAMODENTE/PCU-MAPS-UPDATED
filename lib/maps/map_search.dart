@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
-import 'package:http/http.dart' as http;
-import 'dart:convert';
-import 'tegola_config.dart';
+import 'campus_pois.dart'; // <-- import your local POI list
 
 class MapSearch {
   final BuildContext context;
@@ -10,42 +8,40 @@ class MapSearch {
   
   MapSearch(this.context, this.onLocationSelected);
   
-  // Search campus locations
+  // Search campus locations from the offline list
   Future<List<Map<String, dynamic>>> searchCampus(String query) async {
-    // First try the local campus POIs
     final List<Map<String, dynamic>> results = [];
-    
+
     try {
-      // Get campus POIs from your server/database
-      final pois = await TegolaMapConfig.getCampusPOIs();
-      
-      // Filter POIs based on search query
-      for (final poi in pois) {
-        if (poi['name'].toString().toLowerCase().contains(query.toLowerCase()) ||
-            (poi['description'] != null && 
-             poi['description'].toString().toLowerCase().contains(query.toLowerCase()))) {
+      // Filter local POIs
+      for (final poi in campusPOIs) {
+        final name = poi['name']?.toString().toLowerCase() ?? '';
+        final description = poi['description']?.toString().toLowerCase() ?? '';
+        
+        if (name.contains(query.toLowerCase()) ||
+            description.contains(query.toLowerCase())) {
           results.add(poi);
         }
       }
-      
+
       return results;
     } catch (e) {
       print('Error searching campus: $e');
       return [];
     }
   }
-  
-  // Display search results UI
+
+  // Show search result UI
   void showSearchResults(String query) async {
     final results = await searchCampus(query);
-    
+
     if (results.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('No results found')),
       );
       return;
     }
-    
+
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
@@ -61,14 +57,13 @@ class MapSearch {
                 title: Text(result['name']),
                 subtitle: Text(result['description'] ?? ''),
                 onTap: () {
-                  // Close dialog
                   Navigator.pop(context);
-                  
-                  // Move map to selected location
-                  onLocationSelected(LatLng(
-                    result['lat'], 
-                    result['lng']
-                  ));
+
+                  final lat = result['lat'];
+                  final lng = result['lng'];
+                  if (lat != null && lng != null) {
+                    onLocationSelected(LatLng(lat, lng));
+                  }
                 },
               );
             },
@@ -83,8 +78,8 @@ class MapSearch {
       ),
     );
   }
-  
-  // Perform search
+
+  // Entry point for triggering a search
   void performSearch(String query) {
     if (query.isEmpty) return;
     showSearchResults(query);

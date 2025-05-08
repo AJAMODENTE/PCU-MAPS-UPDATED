@@ -17,7 +17,7 @@ class _EventsPageState extends State<EventsPage> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Events'),
-        backgroundColor: Colors.blue,
+        backgroundColor: Colors.white,
       ),
       body: StreamBuilder<DatabaseEvent>(
         stream: _eventsRef.onValue,

@@ -22,7 +22,7 @@ class MyApp extends StatelessWidget {
 }
 
 class AboutPage extends StatelessWidget {
-  const AboutPage({Key? key}) : super(key: key);
+  const AboutPage({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -180,7 +180,7 @@ class AboutPage extends StatelessWidget {
 
 // Terms and Conditions Page
 class TermsPage extends StatelessWidget {
-  const TermsPage({Key? key}) : super(key: key);
+  const TermsPage({super.key});
 
   Future<String> _loadTermsContent() async {
     return await rootBundle.loadString('assets/terms-and-conditions.txt'); // Load asset
@@ -213,7 +213,7 @@ class TermsPage extends StatelessWidget {
 
 // Privacy Policy Page
 class PrivacyPolicyPage extends StatelessWidget {
-  const PrivacyPolicyPage({Key? key}) : super(key: key);
+  const PrivacyPolicyPage({super.key});
 
   Future<String> _loadPrivacyPolicyContent() async {
     return await rootBundle.loadString('assets/privacy-policy.txt'); // Load asset
