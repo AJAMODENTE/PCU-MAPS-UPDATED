@@ -55,6 +55,7 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  flutter_launcher_icons: ^0.13.1
 
   # The "flutter_lints" package below contains a set of recommended lints to
   # encourage good coding practices. The lint set provided by the package is
@@ -62,6 +63,12 @@ dev_dependencies:
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
   flutter_lints: ^5.0.0
+
+flutter_icons:
+  android: true
+  ios: false
+  image_path: "assets/applogo.png"
+  
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
@@ -78,7 +85,7 @@ flutter:
 
   # To add assets to your application, add an assets section, like this:
   assets:
-     - assets/applogo.jpg
+     - assets/applogo.png
      - assets/logo.png
      - assets/small_logo.png
      - assets/amodente.jpg
@@ -89,33 +96,30 @@ flutter:
      - assets/privacy-policy.txt
      - assets/animations/animation1.json
      - assets/default_image/pcuu.jpg
-     # Base 360 directory
-     - assets/360/
-     # Building directories
-     - assets/360/new_academic_building/
-     - assets/360/junior_highschool_building/
-     - assets/360/senior_highschool_building/
-     - assets/360/college_building/
-     # Room directories - list specific rooms that currently exist
+     - assets/360/elementary_building/
 
-      # Add more rooms as you create them
+
+    # NEW ACADEMIC BUILDING
+     - assets/360/elementary_building/
 
      # NEW ACADEMIC BUILDING
-     - assets/360/new_academic_building/room101/
+     - assets/360/new_academic_building/
 
      # JUNIOR HIGH SCHOOL BUILDING
-     - assets/360/junior_highschool_building/room101/
+     - assets/360/junior_highschool_building/
        
       # SENIOR HIGH SCHOOL BUILDING
-     - assets/360/senior_highschool_building/room101/
-     - assets/360/senior_highschool_building/room102/
+     - assets/360/senior_highschool_building/
 
      # COLLEGE BUILDING
-     - assets/360/college_building/room101/
+     - assets/360/college_building/
 
      # Note: Remove the wildcard patterns (*) as they're not supported
      # Instead of using wildcards, you'll need to explicitly list each room folder
      # as you create them, or use a more automated asset loading approach in code
+     
+     # Building Images for the icons
+     - assets/building_images/
      
   #   - images/a_dot_ham.jpeg
      

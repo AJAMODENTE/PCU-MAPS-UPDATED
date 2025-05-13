@@ -366,6 +366,11 @@ class _EventsPageState extends State<EventsPage> {
           }).toList();
         }
         
+        // Sort events: Ongoing first, then upcoming, with nearest date/time first within each category
+        activeEventsList.sort((a, b) {
+          return _compareEvents(a.value as Map, b.value as Map);
+        });
+        
         // Show message when no active events
         if (activeEventsList.isEmpty) {
           return Center(
@@ -884,6 +889,150 @@ class _EventsPageState extends State<EventsPage> {
 
     // Default color
     return Colors.teal;
+  }
+  
+  // New method to sort events by status and date
+  int _compareEvents(Map<dynamic, dynamic> eventA, Map<dynamic, dynamic> eventB) {
+    // Get status for both events
+    final statusA = _getEventStatus(
+      eventA['selected_date'] ?? '', 
+      eventA['start_time'] ?? '',
+      eventA['end_time'] ?? ''
+    );
+    
+    final statusB = _getEventStatus(
+      eventB['selected_date'] ?? '', 
+      eventB['start_time'] ?? '',
+      eventB['end_time'] ?? ''
+    );
+    
+    // If statuses differ, ongoing comes before upcoming
+    if (statusA != statusB) {
+      if (statusA == 'ongoing') return -1;
+      if (statusB == 'ongoing') return 1;
+      return 0; // Should not happen as we filter out past events
+    }
+    
+    try {
+      // Parse dates for both events
+      final dateA = _parseEventDate(eventA['selected_date'] ?? '');
+      final dateB = _parseEventDate(eventB['selected_date'] ?? '');
+      
+      // If dates are different, sort by earliest date first
+      if (dateA != null && dateB != null) {
+        final dateCompare = dateA.compareTo(dateB);
+        if (dateCompare != 0) {
+          return dateCompare;
+        }
+      }
+      
+      // If we get here, events are on the same day or have unparseable dates
+      
+      // For events on the same day, compare start times
+      final startTimeA = _parseTimeString(eventA['start_time'] ?? '', dateA ?? DateTime.now());
+      final startTimeB = _parseTimeString(eventB['start_time'] ?? '', dateB ?? DateTime.now());
+      
+      if (startTimeA != null && startTimeB != null) {
+        final startCompare = startTimeA.compareTo(startTimeB);
+        if (startCompare != 0) {
+          return startCompare; // Earlier start time comes first
+        }
+      }
+      
+      // If start times are the same, compare end times (earlier ending first)
+      final endTimeA = _parseTimeString(eventA['end_time'] ?? '', dateA ?? DateTime.now());
+      final endTimeB = _parseTimeString(eventB['end_time'] ?? '', dateB ?? DateTime.now());
+      
+      if (endTimeA != null && endTimeB != null) {
+        return endTimeA.compareTo(endTimeB); // Earlier end time comes first
+      }
+      
+      // If we can't determine order by time, keep original order
+      return 0;
+    } catch (e) {
+      debugPrint('Error comparing event dates: $e');
+      return 0;
+    }
+  }
+  
+  // Helper method to parse only the date portion without time
+  DateTime? _parseEventDate(String dateStr) {
+    if (dateStr.isEmpty) return null;
+    
+    try {
+      if (dateStr.contains('/')) {
+        // Parse MM/DD/YYYY format
+        final dateParts = dateStr.split('/');
+        if (dateParts.length != 3) return null;
+        
+        return DateTime(
+          int.parse(dateParts[2]),    // Year
+          int.parse(dateParts[0]),    // Month
+          int.parse(dateParts[1]),    // Day
+        );
+      } else if (dateStr.contains('-')) {
+        // Parse YYYY-MM-DD format
+        final dateParts = dateStr.split('-');
+        if (dateParts.length != 3) return null;
+        
+        return DateTime(
+          int.parse(dateParts[0]),    // Year
+          int.parse(dateParts[1]),    // Month
+          int.parse(dateParts[2]),    // Day
+        );
+      } 
+    } catch (e) {
+      debugPrint('Error parsing date: $e');
+    }
+    
+    return null;
+  }
+
+  // Helper method to parse event date and time into DateTime object
+  DateTime? _parseEventDateTime(String dateStr, String timeStr) {
+    try {
+      // Handle multiple date formats (MM/DD/YYYY or YYYY-MM-DD)
+      DateTime eventDate;
+      if (dateStr.isEmpty) return null;
+      
+      if (dateStr.contains('/')) {
+        // Parse MM/DD/YYYY format
+        final dateParts = dateStr.split('/');
+        if (dateParts.length != 3) return null;
+        
+        eventDate = DateTime(
+          int.parse(dateParts[2]),    // Year
+          int.parse(dateParts[0]),    // Month
+          int.parse(dateParts[1]),    // Day
+        );
+      } else if (dateStr.contains('-')) {
+        // Parse YYYY-MM-DD format
+        final dateParts = dateStr.split('-');
+        if (dateParts.length != 3) return null;
+        
+        eventDate = DateTime(
+          int.parse(dateParts[0]),    // Year
+          int.parse(dateParts[1]),    // Month
+          int.parse(dateParts[2]),    // Day
+        );
+      } else {
+        return null;
+      }
+      
+      // Parse time if provided
+      if (timeStr.isNotEmpty) {
+        final parsedTime = _parseTimeString(timeStr, eventDate);
+        if (parsedTime != null) {
+          return parsedTime;
+        }
+      }
+      
+      // If time couldn't be parsed, just use the date
+      return eventDate;
+    } catch (e) {
+      debugPrint('Error parsing event date/time: $e');
+      return null;
+    }
   }
 
   // Method to extract building name from location string

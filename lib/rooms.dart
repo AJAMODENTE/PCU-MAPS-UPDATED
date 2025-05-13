@@ -15,33 +15,41 @@ class _RoomsPageState extends State<RoomsPage> {
       'name': 'New Academic Building',
       'floors': 4,
       'description': 'Contains modern classrooms and faculty offices',
-      'image': 'assets/new_academic.jpg',
+      'image': 'assets/building_images/new_academic.png', // Updated to use actual image path
       'color': Colors.blue.shade700,
-      'icon': Icons.school,
+      'fallbackIcon': Icons.school, // Keep icon as fallback
     },
     {
       'name': 'Junior Highschool Building',
       'floors': 3,
       'description': 'Dedicated to junior high school students and activities',
-      'image': 'assets/jhs.jpg',
+      'image': 'assets/building_images/jhs.png', // Updated to use actual image path
       'color': Colors.green.shade600,
-      'icon': Icons.menu_book,
+      'fallbackIcon': Icons.menu_book, // Keep icon as fallback
     },
     {
       'name': 'Senior Highschool Building',
       'floors': 3,
       'description': 'Houses classrooms and laboratories for senior high students',
-      'image': 'assets/shs.jpg',
+      'image': 'assets/building_images/shs.png', // Updated to use actual image path
       'color': Colors.orange.shade700,
-      'icon': Icons.science,
+      'fallbackIcon': Icons.science, // Keep icon as fallback
     },
     {
       'name': 'College Building',
       'floors': 5,
       'description': 'Main building for college courses and administration',
-      'image': 'assets/college.jpg',
+      'image': 'assets/building_images/college.jpg', // Updated to use actual image path
       'color': Colors.purple.shade600,
-      'icon': Icons.account_balance,
+      'fallbackIcon': Icons.account_balance, // Keep icon as fallback
+    },
+    {
+      'name': 'Elementary Building',
+      'floors': 3,
+      'description': 'Building for elementary school students',
+      'image': 'assets/building_images/elementary.png', // Updated to use actual image path
+      'color': Colors.pink.shade600,
+      'fallbackIcon': Icons.account_balance, // Keep icon as fallback
     },
   ];
 
@@ -269,7 +277,7 @@ class _RoomsPageState extends State<RoomsPage> {
                   ),
             )
           else
-            // Buildings list - same as before
+            // Buildings list - updated to use images instead of icons
             Expanded(
               child: buildingsToShow.isEmpty
                   ? const Center(child: Text('No buildings found'))
@@ -298,16 +306,25 @@ class _RoomsPageState extends State<RoomsPage> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                // Building image placeholder
+                                // Building image - updated to use actual images with error handling
                                 Container(
-                                  height: 120,
-                                  color: building['color'],
-                                  child: Center(
-                                    child: Icon(
-                                      building['icon'],
-                                      size: 60,
-                                      color: Colors.white,
-                                    ),
+                                  height: 150, // Made taller to better show the image
+                                  child: Image.asset(
+                                    building['image'],
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (context, error, stackTrace) {
+                                      // Fallback to a colored container with icon if image fails to load
+                                      return Container(
+                                        color: building['color'],
+                                        child: Center(
+                                          child: Icon(
+                                            building['fallbackIcon'],
+                                            size: 60,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                      );
+                                    },
                                   ),
                                 ),
                                 
@@ -577,35 +594,34 @@ class _StreetViewPageState extends State<StreetViewPage> {
       return 'senior_highschool_building';
     } else if (widget.building['name'].contains('College')) {
       return 'college_building';
+    } else if (widget.building['name'].contains('Elementary')) {
+      return 'elementary_building';
     } else {
       // fallback
       return widget.building['name'].toLowerCase().replaceAll(' ', '_');
     }
   }
   
-  String _getRoomFolderName() {
-    // Extract the room number from the room name (e.g., "Room 101" -> "room101")
-    final roomNumber = widget.room.replaceAll(RegExp(r'[^0-9]'), '');
-    return 'room$roomNumber';
+  String _getRoomNumber() {
+    // Extract the room number from the room name (e.g., "Room 101" -> "101")
+    return widget.room.replaceAll(RegExp(r'[^0-9]'), '');
   }
 
-  // Modified to handle dynamic asset loading
+  // Modified to use the new simplified asset path structure
   String _getCurrentPanoramaPath([int? imageIndex]) {
     final buildingFolder = _getBuildingFolderName();
-    final roomFolder = _getRoomFolderName();
+    final roomNumber = _getRoomNumber();
     final index = imageIndex ?? _currentImageIndex;
     
-    // This path structure should match where you place your 360 panorama images
-    // PLACE YOUR 360 IMAGES HERE:
+    // New path structure:
     // assets/
     //   360/
     //     building_folder_name/  (e.g., college_building)
-    //       room_folder_name/    (e.g., room101)
-    //         1.jpg              (First panorama view)
-    //         2.jpg              (Second panorama view)
-    //         3.jpg              (Third panorama view)
-    //         ...
-    return 'assets/360/$buildingFolder/$roomFolder/$index.jpg';
+    //       101_1.jpg           (Room 101, first panorama view)
+    //       101_2.jpg           (Room 101, second panorama view)
+    //       102_1.jpg           (Room 102, first panorama view)
+    //       ...
+    return 'assets/360/$buildingFolder/${roomNumber}_$index.jpg';
   }
 
   // Check if an image at the specified index exists
@@ -740,15 +756,15 @@ class _StreetViewPageState extends State<StreetViewPage> {
             // Show error state if we know panorama doesn't exist
             _buildImageErrorWidget(),
           
-          // Navigation buttons (left/right)
+          // Navigation buttons - Positioned just above the room info panel
           Positioned(
             left: 0,
             right: 0,
-            bottom: 100, // Position above the info panel
+            bottom: 120, // Adjusted to be just above the info panel
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                // Previous image button
+                // Previous image button (with down arrow)
                 Padding(
                   padding: const EdgeInsets.only(left: 16.0),
                   child: FloatingActionButton(
@@ -757,11 +773,13 @@ class _StreetViewPageState extends State<StreetViewPage> {
                         ? widget.building['color'] 
                         : Colors.grey.withOpacity(0.5),
                     heroTag: 'previous',
-                    child: const Icon(Icons.arrow_back),
+                    child: const Icon(
+                      Icons.arrow_downward,
+                    ),
                   ),
                 ),
                 
-                // Next image button
+                // Next image button (with up arrow)
                 Padding(
                   padding: const EdgeInsets.only(right: 16.0),
                   child: FloatingActionButton(
@@ -770,7 +788,9 @@ class _StreetViewPageState extends State<StreetViewPage> {
                         ? widget.building['color'] 
                         : Colors.grey.withOpacity(0.5),
                     heroTag: 'next',
-                    child: const Icon(Icons.arrow_forward),
+                    child: const Icon(
+                      Icons.arrow_upward,
+                    ),
                   ),
                 ),
               ],
@@ -805,9 +825,9 @@ class _StreetViewPageState extends State<StreetViewPage> {
                         '${widget.building['name']}',
                         style: const TextStyle(color: Colors.white70),
                       ),
-                      // Display current view number
+                      // Display current view number - simplified to just show "View X"
                       Text(
-                        'View $_currentImageIndex${_hasNextImage ? ' of ?' : _hasPreviousImage ? '+' : ''}',
+                        'View $_currentImageIndex',
                         style: const TextStyle(color: Colors.white70),
                       ),
                     ],
@@ -839,8 +859,11 @@ class _StreetViewPageState extends State<StreetViewPage> {
     );
   }
   
-  // Improved error widget with more helpful instructions
+  // Updated error widget to show the new file structure
   Widget _buildImageErrorWidget() {
+    final roomNumber = _getRoomNumber();
+    final buildingFolder = _getBuildingFolderName();
+    
     return Center(
       child: Container(
         padding: const EdgeInsets.all(20),
@@ -890,7 +913,25 @@ class _StreetViewPageState extends State<StreetViewPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '1. Create folder: assets/360/${_getBuildingFolderName()}/${_getRoomFolderName()}/',
+                    '1. Create folder: assets/360/$buildingFolder/',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontFamily: 'monospace',
+                      fontSize: 10,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '2. Add image: ${roomNumber}_1.jpg, ${roomNumber}_2.jpg, etc.',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontFamily: 'monospace',
+                      fontSize: 10,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '3. For example: assets/360/$buildingFolder/${roomNumber}_1.jpg',
                     style: const TextStyle(
                       color: Colors.white,
                       fontFamily: 'monospace',
@@ -899,16 +940,7 @@ class _StreetViewPageState extends State<StreetViewPage> {
                   ),
                   const SizedBox(height: 4),
                   const Text(
-                    '2. Add numbered images: 1.jpg, 2.jpg, etc.',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontFamily: 'monospace',
-                      fontSize: 10,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  const Text(
-                    '3. Add the room folder to pubspec.yaml assets',
+                    '4. Add paths to pubspec.yaml assets',
                     style: TextStyle(
                       color: Colors.white,
                       fontFamily: 'monospace',

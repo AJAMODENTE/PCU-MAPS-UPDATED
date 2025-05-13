@@ -237,61 +237,67 @@ class _LocationSearchPageState extends State<LocationSearchPage> {
   Widget _buildDrawer(BuildContext context) {
     return Drawer(
       width: MediaQuery.of(context).size.width * 0.6,
-      child: ListView(
-        padding: EdgeInsets.zero,
-        children: [
-          // Increase the height of the Container by adjusting padding and adding more space for the logo
-          Container(
-            padding: const EdgeInsets.symmetric(vertical: 40.0), // Increased from 24.0 to 40.0
-            color: Colors.white,
-            child: Center(
-              child: Padding(
-                padding: const EdgeInsets.only(left: 1.0),
-                child: Image.asset('assets/logo.png', height: 80),
+      child: Container(
+        color: Colors.white, // Set the entire drawer background to white
+        child: ListView(
+          padding: EdgeInsets.zero,
+          children: [
+            // Increase the height of the Container by adjusting padding and adding more space for the logo
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: 40.0), // Increased from 24.0 to 40.0
+              color: Colors.white,
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 1.0),
+                  child: Image.asset('assets/logo.png', height: 80),
+                ),
               ),
             ),
-          ),
-          _buildDrawerItem(context, Icons.home, 'Home', Colors.blue, () {
-            _navigateToPage(context, MyApp(cameras: widget.cameras));
-          }),
-          _buildDrawerItem(context, Icons.event_note, 'Events', null, () {
-            _navigateToPage(context, const EventsPage());
-          }),
-          _buildDrawerItem(context, Icons.navigation, 'Navigation', null, () {
-            _navigateToPage(context, CampusMap());
-          }),
-          // Add the new Rooms menu item with door icon
-          _buildDrawerItem(context, Icons.meeting_room, 'Rooms', null, () {
-            _navigateToPage(context, const RoomsPage());
-          }),
-          _buildDrawerItem(context, Icons.view_in_ar, 'Augmented Reality', null, () {
-            _navigateToPage(context, AugmentedRealityPage(cameras: widget.cameras));
-          }),
-          _buildDrawerItem(context, Icons.settings, 'Settings', null, () {
-            _navigateToPage(context, SettingsPage());
-          }),
-          _buildDrawerItem(context, Icons.info, 'About', null, () {
-            _navigateToPage(context, const AboutPage());
-          }),
-        ],
+            _buildDrawerItem(context, Icons.home, 'Home', Colors.blue, () {
+              _navigateToPage(context, MyApp(cameras: widget.cameras));
+            }),
+            _buildDrawerItem(context, Icons.event_note, 'Events', null, () {
+              _navigateToPage(context, const EventsPage());
+            }),
+            _buildDrawerItem(context, Icons.navigation, 'Navigation', null, () {
+              _navigateToPage(context, CampusMap());
+            }),
+            // Add the new Rooms menu item with door icon
+            _buildDrawerItem(context, Icons.meeting_room, 'Rooms', null, () {
+              _navigateToPage(context, const RoomsPage());
+            }),
+            _buildDrawerItem(context, Icons.view_in_ar, 'Augmented Reality', null, () {
+              _navigateToPage(context, AugmentedRealityPage(cameras: widget.cameras));
+            }),
+            _buildDrawerItem(context, Icons.settings, 'Settings', null, () {
+              _navigateToPage(context, SettingsPage());
+            }),
+            _buildDrawerItem(context, Icons.info, 'About', null, () {
+              _navigateToPage(context, const AboutPage());
+            }),
+          ],
+        ),
       ),
     );
   }
 
   Widget _buildDrawerItem(BuildContext context, IconData icon, String title, [Color? color, VoidCallback? onTap]) {
-    return ListTile(
-      leading: Icon(icon, color: color ?? Colors.black54),
-      title: Text(
-        title,
-        style: TextStyle(
-          color: color ?? Colors.black87,
-          fontWeight: color != null ? FontWeight.w500 : FontWeight.normal,
+    return Container(
+      color: Colors.white, // Ensure each item has white background
+      child: ListTile(
+        leading: Icon(icon, color: color ?? Colors.black54),
+        title: Text(
+          title,
+          style: TextStyle(
+            color: color ?? Colors.black87,
+            fontWeight: color != null ? FontWeight.w500 : FontWeight.normal,
+          ),
         ),
+        onTap: () {
+          Navigator.pop(context);
+          if (onTap != null) onTap();
+        },
       ),
-      onTap: () {
-        Navigator.pop(context);
-        if (onTap != null) onTap();
-      },
     );
   }
 }

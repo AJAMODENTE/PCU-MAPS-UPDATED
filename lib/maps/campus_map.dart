@@ -1223,6 +1223,8 @@ class _CampusMapState extends State<CampusMap> {
             },
             heroTag: 'center',
             tooltip: 'Go to my location',
+            backgroundColor: Colors.blue, // Change background color to blue
+            foregroundColor: Colors.white, // Change icon color to white
             // Change icon from home to my_location to better represent functionality
             child: const Icon(Icons.my_location),
           ),
@@ -1235,6 +1237,8 @@ class _CampusMapState extends State<CampusMap> {
               });
             },
             heroTag: 'zoomIn',
+            backgroundColor: Colors.blue, // Change background color to blue
+            foregroundColor: Colors.white, // Change icon color to white
             child: const Icon(Icons.add),
           ),
           const SizedBox(height: 10),
@@ -1246,6 +1250,8 @@ class _CampusMapState extends State<CampusMap> {
               });
             },
             heroTag: 'zoomOut',
+            backgroundColor: Colors.blue, // Change background color to blue
+            foregroundColor: Colors.white, // Change icon color to white
             child: const Icon(Icons.remove),
           ),
         ],

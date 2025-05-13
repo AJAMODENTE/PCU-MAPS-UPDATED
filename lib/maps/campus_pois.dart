@@ -63,7 +63,7 @@ final List<Map<String, dynamic>> campusPOIs = [
     'category': 'Church', 
   },
   {
-    'name': 'PCU Canteen',
+    'name': 'Cafeteria',
     'description': 'Near college building',
     'lat': 14.28908662077205, 
     'lng': 120.96308578275814,
@@ -112,17 +112,10 @@ final List<Map<String, dynamic>> campusPOIs = [
     'category': 'Sports', 
   },
   {
-    'name': 'Elementary Building',
+    'name': 'Elementary School Building',
     'description': 'Building of elementary',
     'lat': 14.290706476521867, 
     'lng': 120.96030973610087,
     'category': 'Building', 
-  },
-  {
-    'name': 'Yosihan ni Harvey',
-    'description': 'meow',
-    'lat': 14.291360349988745, 
-    'lng': 120.95812518921724,
-    'category': 'Store', 
   },
 ];
