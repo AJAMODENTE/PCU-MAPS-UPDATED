@@ -4,7 +4,6 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:flutter_compass/flutter_compass.dart';
-import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'map_search.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
@@ -453,13 +452,10 @@ class _CampusMapState extends State<CampusMap> {
           }
         });
         
-        // Only center the map if follow mode is on OR 
-        // if we're in navigation mode and haven't done the initial centering yet
-        if (_followUser && _currentUserLocation != null) {
+        // Only center the map if follow mode is on, but NOT during navigation
+        // This prevents auto-centering when navigation has started
+        if (_followUser && _currentUserLocation != null && !_isNavigating) {
           _mapController.move(_currentUserLocation!, _currentZoom);
-        } else if (_isNavigating && !_initialNavigationCentering && _currentUserLocation != null) {
-          _mapController.move(_currentUserLocation!, _currentZoom);
-          _initialNavigationCentering = true; // Set flag to prevent further automatic centering
         }
         
         // Check if user has reached destination
@@ -505,7 +501,7 @@ class _CampusMapState extends State<CampusMap> {
       _remainingRoutePoints.clear();
       _originalRoutePoints.clear();
       _destinationPoint = destination;
-      _initialNavigationCentering = false; // Reset the flag to allow initial centering once
+      _initialNavigationCentering = false; // We'll keep this flag but not use it for centering
       
       // Show loading indicator while fetching the route
       ScaffoldMessenger.of(context).showSnackBar(
@@ -528,8 +524,8 @@ class _CampusMapState extends State<CampusMap> {
             _remainingRoutePoints = List.from(routePoints);
             _isNavigating = true;
             
-            // Enable follow mode ONLY during navigation
-            _followUser = true;
+            // Do NOT enable follow mode during navigation as we don't want auto-centering
+            _followUser = false;
             
             // Notify user that navigation has started
             ScaffoldMessenger.of(context).showSnackBar(
@@ -900,15 +896,23 @@ class _CampusMapState extends State<CampusMap> {
           IconButton(
             icon: Icon(_followUser ? Icons.gps_fixed : Icons.gps_not_fixed),
             onPressed: () {
+              // Turn off follow mode if we're navigating - only manual centering allowed
               setState(() {
-                _followUser = !_followUser;
-                if (_followUser && _currentUserLocation != null) {
-                  // Only move map when user explicitly toggles follow mode
-                  _mapController.move(_currentUserLocation!, _currentZoom);
+                if (_isNavigating) {
+                  // During navigation, just center once on button press but don't toggle follow mode
+                  if (_currentUserLocation != null) {
+                    _mapController.move(_currentUserLocation!, _currentZoom);
+                  }
+                } else {
+                  // Normal toggle behavior when not navigating
+                  _followUser = !_followUser;
+                  if (_followUser && _currentUserLocation != null) {
+                    _mapController.move(_currentUserLocation!, _currentZoom);
+                  }
                 }
               });
             },
-            tooltip: 'Toggle location tracking',
+            tooltip: _isNavigating ? 'Center on my location' : 'Toggle location tracking',
           ),
         ],
       ),
@@ -1208,9 +1212,17 @@ class _CampusMapState extends State<CampusMap> {
           // My location button
           FloatingActionButton(
             onPressed: () {
-              // Go to user's location instead of campus center
+              // Go to user's location if available
               if (_currentUserLocation != null) {
-                _mapController.move(_currentUserLocation!, 17.0);
+                _mapController.move(_currentUserLocation!, _currentZoom);
+                
+                // Show a brief success message
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Map centered on your location'),
+                    duration: Duration(seconds: 1),
+                  )
+                );
               } else {
                 // If user location is not available, request it again
                 _getCurrentLocation();
@@ -1223,9 +1235,8 @@ class _CampusMapState extends State<CampusMap> {
             },
             heroTag: 'center',
             tooltip: 'Go to my location',
-            backgroundColor: Colors.blue, // Change background color to blue
-            foregroundColor: Colors.white, // Change icon color to white
-            // Change icon from home to my_location to better represent functionality
+            backgroundColor: Colors.blue,
+            foregroundColor: Colors.white,
             child: const Icon(Icons.my_location),
           ),
           const SizedBox(height: 10),

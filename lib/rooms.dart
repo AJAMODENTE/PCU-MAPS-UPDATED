@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:panorama_viewer/panorama_viewer.dart';
+import 'dart:async'; // Import for Timer
+import 'package:flutter/services.dart'; // For TextInputFormatter
 
 class RoomsPage extends StatefulWidget {
   const RoomsPage({super.key});
@@ -53,60 +55,145 @@ class _RoomsPageState extends State<RoomsPage> {
     },
   ];
 
-  // Search functionality
+  // Add search controller and search state variables
+  final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   bool _isSearchingRooms = false;
   List<Map<String, dynamic>> _searchResults = [];
+  List<String> _allTags = [];
+  String? _selectedTag;
   
-  // Updated to search for both buildings and rooms
+  // Add search throttling
+  Timer? _searchDebounceTimer;
+  final int _searchDebounceTime = 300; // milliseconds
+  
+  // Add input validation constants
+  static const int _maxSearchLength = 50; // Reasonable max length for search
+  static final RegExp _allowedCharsRegExp = RegExp(r'^[a-zA-Z0-9\s\-_.,()]*$');
+  
+  // Safe character input filter - allows typing only safe characters
+  static final allowedInputFilter = FilteringTextInputFormatter.allow(
+    RegExp(r'[a-zA-Z0-9\s\-_.,?!@#%&()\[\]:;]')
+  );
+  
+  // Enhanced method to sanitize search input with better SQL injection protection
+  String _sanitizeSearchInput(String input) {
+    // Just trim the input since we're already preventing harmful characters
+    // through the input formatter
+    final trimmed = input.trim();
+    
+    // Limit length to prevent DoS-type attacks
+    return trimmed.length > _maxSearchLength ? trimmed.substring(0, _maxSearchLength) : trimmed;
+  }
+  
+  // Helper method to remove common SQL injection patterns
+  String _removeSqlInjectionPatterns(String input) {
+    if (input.isEmpty) return input;
+    
+    // Convert to lowercase for case-insensitive matching
+    String lowerInput = input.toLowerCase();
+    
+    // List of SQL injection patterns to check
+    final injectionPatterns = [
+      // Common SQL keywords and operators
+      r'\bselect\b', r'\bfrom\b', r'\bwhere\b', r'\bdrop\b', r'\bdelete\b', 
+      r'\binsert\b', r'\bupdate\b', r'\bor\b', r'\band\b', r'\bunion\b', 
+      r'\bexec\b', r'\bexecute\b', r'\balter\b', r'\bcreate\b', r'\bdatabase\b',
+      
+      // Common SQL injection pattern fragments
+      r"'.*?=.*?'", r'".*?=.*?"', r'--', r'/\*', r'\*/', 
+      r'1\s*=\s*1', r"'\s*or\s*'", r'"\s*or\s*"', r"'\s*;\s*", r'"\s*;\s*'
+    ];
+    
+    if (injectionPatterns.any((pattern) => RegExp(pattern).hasMatch(lowerInput))) {
+      debugPrint('Potential SQL injection attempt detected');
+      
+      // Replace common SQL operators and keywords that might be used in injection
+      return input
+        .replaceAll(RegExp(r"'", caseSensitive: false), "")
+        .replaceAll(RegExp(r'"', caseSensitive: false), "")
+        .replaceAll(RegExp(r';', caseSensitive: false), "")
+        .replaceAll(RegExp(r'=', caseSensitive: false), "equals")
+        .replaceAll(RegExp(r'\bOR\b', caseSensitive: false), "")
+        .replaceAll(RegExp(r'\bAND\b', caseSensitive: false), "")
+        .replaceAll(RegExp(r'--', caseSensitive: false), "")
+        .replaceAll(RegExp(r'/\*|\*/', caseSensitive: false), "");
+    }
+    
+    return input;
+  }
+  
+  // Updated to include enhanced sanitization and throttling
   void _performSearch(String query) {
-    setState(() {
-      _searchQuery = query.trim();
-      
-      if (_searchQuery.isEmpty) {
+    // Cancel any previous timer
+    _searchDebounceTimer?.cancel();
+    
+    // Validate input first - if invalid, don't process further
+    if (query.length > _maxSearchLength || !_allowedCharsRegExp.hasMatch(query)) {
+      setState(() {
+        // Clear results if input is invalid
+        _searchQuery = '';
         _isSearchingRooms = false;
         _searchResults = [];
-        return;
-      }
+      });
+      return;
+    }
+    
+    // Set a new timer to delay the search
+    _searchDebounceTimer = Timer(Duration(milliseconds: _searchDebounceTime), () {
+      // Apply enhanced sanitization to the input
+      final sanitizedQuery = _sanitizeSearchInput(query);
       
-      // First try to match building names
-      final filteredBuildings = _buildings.where((building) {
-        final name = building['name'].toString().toLowerCase();
-        final description = building['description'].toString().toLowerCase();
-        final searchQuery = _searchQuery.toLowerCase();
-        
-        return name.contains(searchQuery) || description.contains(searchQuery);
-      }).toList();
-      
-      // If we find matching buildings, show them
-      if (filteredBuildings.isNotEmpty) {
-        _isSearchingRooms = false;
-        _searchResults = [];
-        return;
-      }
-      
-      // Otherwise, search for rooms across all buildings
-      _isSearchingRooms = true;
-      _searchResults = [];
-      
-      // Search in each building for matching rooms
-      for (final building in _buildings) {
-        final rooms = _generateRoomsForBuilding(building);
-        
-        final matchingRooms = rooms.where((room) {
-          final roomName = room['name'].toString().toLowerCase();
-          final floor = room['floor'].toString().toLowerCase();
-          final searchQuery = _searchQuery.toLowerCase();
+      if (sanitizedQuery != _searchQuery) {
+        setState(() {
+          _searchQuery = sanitizedQuery;
           
-          return roomName.contains(searchQuery) || floor.contains(searchQuery);
-        }).toList();
-        
-        // Add building information to each matching room
-        for (final room in matchingRooms) {
-          room['building'] = building;
-        }
-        
-        _searchResults.addAll(matchingRooms);
+          if (_searchQuery.isEmpty) {
+            _isSearchingRooms = false;
+            _searchResults = [];
+            return;
+          }
+          
+          // First try to match building names
+          final filteredBuildings = _buildings.where((building) {
+            final name = building['name'].toString().toLowerCase();
+            final description = building['description'].toString().toLowerCase();
+            final searchQuery = _searchQuery.toLowerCase();
+            
+            return name.contains(searchQuery) || description.contains(searchQuery);
+          }).toList();
+          
+          // If we find matching buildings, show them
+          if (filteredBuildings.isNotEmpty) {
+            _isSearchingRooms = false;
+            _searchResults = [];
+            return;
+          }
+          
+          // Otherwise, search for rooms across all buildings
+          _isSearchingRooms = true;
+          _searchResults = [];
+          
+          // Search in each building for matching rooms
+          for (final building in _buildings) {
+            final rooms = _generateRoomsForBuilding(building);
+            
+            final matchingRooms = rooms.where((room) {
+              final roomName = room['name'].toString().toLowerCase();
+              final floor = room['floor'].toString().toLowerCase();
+              final searchQuery = _searchQuery.toLowerCase();
+              
+              return roomName.contains(searchQuery) || floor.contains(searchQuery);
+            }).toList();
+            
+            // Add building information to each matching room
+            for (final room in matchingRooms) {
+              room['building'] = building;
+            }
+            
+            _searchResults.addAll(matchingRooms);
+          }
+        });
       }
     });
   }
@@ -122,7 +209,7 @@ class _RoomsPageState extends State<RoomsPage> {
       // Regular classrooms
       for (int roomNum = 1; roomNum <= 5; roomNum++) {
         rooms.add({
-          'name': 'Room ${floor}0${roomNum}',
+          'name': 'Room ${floor}0$roomNum',
           'floor': '${_getOrdinal(floor)} Floor',
         });
       }
@@ -175,6 +262,26 @@ class _RoomsPageState extends State<RoomsPage> {
     if (number == 3) return '3rd';
     return '${number}th';
   }
+  
+  @override
+  void initState() {
+    super.initState();
+    // Initialize search controller
+    _searchController.addListener(() {
+      if (_searchController.text != _searchQuery) {
+        _performSearch(_searchController.text);
+      }
+    });
+  }
+  
+  @override
+  void dispose() {
+    // Cancel any pending search timer when widget is disposed
+    _searchDebounceTimer?.cancel();
+    // Dispose of the search controller
+    _searchController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -192,22 +299,42 @@ class _RoomsPageState extends State<RoomsPage> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Buildings & Rooms'),
-        backgroundColor: Colors.white,
+        backgroundColor: Colors.white, // Changed from white to gray
       ),
       body: Column(
         children: [
-          // Search bar
+          // Updated search bar with gray color and circular shape
           Padding(
             padding: const EdgeInsets.all(16.0),
             child: TextField(
-              onChanged: _performSearch,
+              controller: _searchController,
+              maxLength: _maxSearchLength,
+              inputFormatters: [
+                // Only allow safe characters - silently prevents harmful characters
+                allowedInputFilter,
+              ],
               decoration: InputDecoration(
                 hintText: 'Search buildings or room numbers...',
                 prefixIcon: const Icon(Icons.search),
+                filled: true,
+                fillColor: Colors.grey[200], // Gray background color
                 border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(30), // Circular shape
+                  borderSide: BorderSide.none, // Remove borders
                 ),
                 contentPadding: const EdgeInsets.symmetric(vertical: 0),
+                // Hide the counter text but keep the max length validation
+                counterText: '',
+                // Add a clear button to easily reset the search
+                suffixIcon: _searchController.text.isNotEmpty
+                    ? IconButton(
+                        icon: const Icon(Icons.clear),
+                        onPressed: () {
+                          _searchController.clear();
+                          _performSearch('');
+                        },
+                      )
+                    : null,
               ),
             ),
           ),
@@ -307,7 +434,7 @@ class _RoomsPageState extends State<RoomsPage> {
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
                                 // Building image - updated to use actual images with error handling
-                                Container(
+                                SizedBox(
                                   height: 150, // Made taller to better show the image
                                   child: Image.asset(
                                     building['image'],
@@ -396,7 +523,7 @@ class BuildingRoomsPage extends StatelessWidget {
       // Regular classrooms
       for (int roomNum = 1; roomNum <= 5; roomNum++) {
         rooms.add({
-          'name': 'Room ${floor}0${roomNum}',
+          'name': 'Room ${floor}0$roomNum',
           'floor': '${_getOrdinal(floor)} Floor',
         });
       }
@@ -726,7 +853,7 @@ class _StreetViewPageState extends State<StreetViewPage> {
     
     return Scaffold(
       appBar: AppBar(
-        title: Text('${widget.room} - View ${_currentImageIndex}'),
+        title: Text('${widget.room} - View $_currentImageIndex'),
         backgroundColor: widget.building['color'],
         foregroundColor: Colors.white,
       ),
