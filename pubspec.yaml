@@ -33,7 +33,6 @@ dependencies:
   sqflite: ^2.0.0+3
   camera: ^0.11.1
   flutter_map: ^7.0.0-dev.1
-  vector_map_tiles: ^8.0.0
   path_provider: ^2.0.11
   latlong2: ^0.9.1
   firebase_core: ^3.13.0
@@ -45,6 +44,8 @@ dependencies:
   archive: ^4.0.7
   http: ^1.2.0
   dio: ^5.4.1
+  connectivity_plus: ^4.0.2
+  panorama_viewer: ^2.0.4
   
 
   # The following adds the Cupertino Icons font to your application.
@@ -77,21 +78,9 @@ flutter:
 
   # To add assets to your application, add an assets section, like this:
   assets:
+     - assets/applogo.jpg
      - assets/logo.png
      - assets/small_logo.png
-     - assets/college_logo.png
-     - assets/shs_logo.png
-     - assets/jhs_logo.png
-     - assets/event_image_1.png
-     - assets/event_image_2.png
-     - assets/event_image_3.png
-     - assets/event_image_4.png
-     - assets/event_image_5.png
-     - assets/event_logo_1.png
-     - assets/event_logo_2.png
-     - assets/event_logo_3.png
-     - assets/event_logo_4.png
-     - assets/event_logo_5.png
      - assets/amodente.jpg
      - assets/partoza.jpg
      - assets/salviejo.jpg
@@ -99,14 +88,36 @@ flutter:
      - assets/terms-and-conditions.txt
      - assets/privacy-policy.txt
      - assets/animations/animation1.json
-     - assets/animations/animation2.json
-     - assets/animations/animation3.json
-     - assets/animations/animation4.json
-     - assets/animations/animation5.json
-     - assets/animations/animation6.json
-     - assets/animations/animation7.json
-     - assets/animations/animation8.json
-     - assets/campus.mbtiles
+     - assets/default_image/pcuu.jpg
+     # Base 360 directory
+     - assets/360/
+     # Building directories
+     - assets/360/new_academic_building/
+     - assets/360/junior_highschool_building/
+     - assets/360/senior_highschool_building/
+     - assets/360/college_building/
+     # Room directories - list specific rooms that currently exist
+
+      # Add more rooms as you create them
+
+     # NEW ACADEMIC BUILDING
+     - assets/360/new_academic_building/room101/
+
+     # JUNIOR HIGH SCHOOL BUILDING
+     - assets/360/junior_highschool_building/room101/
+       
+      # SENIOR HIGH SCHOOL BUILDING
+     - assets/360/senior_highschool_building/room101/
+     - assets/360/senior_highschool_building/room102/
+
+     # COLLEGE BUILDING
+     - assets/360/college_building/room101/
+
+     # Note: Remove the wildcard patterns (*) as they're not supported
+     # Instead of using wildcards, you'll need to explicitly list each room folder
+     # as you create them, or use a more automated asset loading approach in code
+     
+  #   - images/a_dot_ham.jpeg
      
   #   - images/a_dot_ham.jpeg
 

@@ -1,0 +1,926 @@
+import 'package:flutter/material.dart';
+import 'package:panorama_viewer/panorama_viewer.dart';
+
+class RoomsPage extends StatefulWidget {
+  const RoomsPage({super.key});
+
+  @override
+  State<RoomsPage> createState() => _RoomsPageState();
+}
+
+class _RoomsPageState extends State<RoomsPage> {
+  // List of buildings
+  final List<Map<String, dynamic>> _buildings = [
+    {
+      'name': 'New Academic Building',
+      'floors': 4,
+      'description': 'Contains modern classrooms and faculty offices',
+      'image': 'assets/new_academic.jpg',
+      'color': Colors.blue.shade700,
+      'icon': Icons.school,
+    },
+    {
+      'name': 'Junior Highschool Building',
+      'floors': 3,
+      'description': 'Dedicated to junior high school students and activities',
+      'image': 'assets/jhs.jpg',
+      'color': Colors.green.shade600,
+      'icon': Icons.menu_book,
+    },
+    {
+      'name': 'Senior Highschool Building',
+      'floors': 3,
+      'description': 'Houses classrooms and laboratories for senior high students',
+      'image': 'assets/shs.jpg',
+      'color': Colors.orange.shade700,
+      'icon': Icons.science,
+    },
+    {
+      'name': 'College Building',
+      'floors': 5,
+      'description': 'Main building for college courses and administration',
+      'image': 'assets/college.jpg',
+      'color': Colors.purple.shade600,
+      'icon': Icons.account_balance,
+    },
+  ];
+
+  // Search functionality
+  String _searchQuery = '';
+  bool _isSearchingRooms = false;
+  List<Map<String, dynamic>> _searchResults = [];
+  
+  // Updated to search for both buildings and rooms
+  void _performSearch(String query) {
+    setState(() {
+      _searchQuery = query.trim();
+      
+      if (_searchQuery.isEmpty) {
+        _isSearchingRooms = false;
+        _searchResults = [];
+        return;
+      }
+      
+      // First try to match building names
+      final filteredBuildings = _buildings.where((building) {
+        final name = building['name'].toString().toLowerCase();
+        final description = building['description'].toString().toLowerCase();
+        final searchQuery = _searchQuery.toLowerCase();
+        
+        return name.contains(searchQuery) || description.contains(searchQuery);
+      }).toList();
+      
+      // If we find matching buildings, show them
+      if (filteredBuildings.isNotEmpty) {
+        _isSearchingRooms = false;
+        _searchResults = [];
+        return;
+      }
+      
+      // Otherwise, search for rooms across all buildings
+      _isSearchingRooms = true;
+      _searchResults = [];
+      
+      // Search in each building for matching rooms
+      for (final building in _buildings) {
+        final rooms = _generateRoomsForBuilding(building);
+        
+        final matchingRooms = rooms.where((room) {
+          final roomName = room['name'].toString().toLowerCase();
+          final floor = room['floor'].toString().toLowerCase();
+          final searchQuery = _searchQuery.toLowerCase();
+          
+          return roomName.contains(searchQuery) || floor.contains(searchQuery);
+        }).toList();
+        
+        // Add building information to each matching room
+        for (final room in matchingRooms) {
+          room['building'] = building;
+        }
+        
+        _searchResults.addAll(matchingRooms);
+      }
+    });
+  }
+  
+  // Generate rooms for a specific building
+  List<Map<String, dynamic>> _generateRoomsForBuilding(Map<String, dynamic> building) {
+    final List<Map<String, dynamic>> rooms = [];
+    final buildingName = building['name'];
+    final numFloors = building['floors'];
+    
+    // Generate classrooms for each floor
+    for (int floor = 1; floor <= numFloors; floor++) {
+      // Regular classrooms
+      for (int roomNum = 1; roomNum <= 5; roomNum++) {
+        rooms.add({
+          'name': 'Room ${floor}0${roomNum}',
+          'floor': '${_getOrdinal(floor)} Floor',
+        });
+      }
+      
+      // Add special rooms based on building type
+      if (buildingName.contains('College')) {
+        if (floor == 1) {
+          rooms.add({
+            'name': 'Faculty Room ${floor}10',
+            'floor': '${_getOrdinal(floor)} Floor',
+          });
+        }
+        if (floor == 2) {
+          rooms.add({
+            'name': 'Computer Lab ${floor}11',
+            'floor': '${_getOrdinal(floor)} Floor',
+          });
+        }
+      } else if (buildingName.contains('Senior')) {
+        if (floor == 1) {
+          rooms.add({
+            'name': 'Science Lab ${floor}11',
+            'floor': '${_getOrdinal(floor)} Floor',
+          });
+        }
+      } else if (buildingName.contains('Junior')) {
+        if (floor == 1) {
+          rooms.add({
+            'name': 'Activity Center ${floor}12',
+            'floor': '${_getOrdinal(floor)} Floor',
+          });
+        }
+      } else if (buildingName.contains('Academic')) {
+        if (floor == 1) {
+          rooms.add({
+            'name': 'Conference Hall ${floor}15',
+            'floor': '${_getOrdinal(floor)} Floor',
+          });
+        }
+      }
+    }
+    
+    return rooms;
+  }
+  
+  // Helper function to get ordinal suffix (1st, 2nd, 3rd, etc.)
+  String _getOrdinal(int number) {
+    if (number == 1) return '1st';
+    if (number == 2) return '2nd';
+    if (number == 3) return '3rd';
+    return '${number}th';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final List<Map<String, dynamic>> buildingsToShow = 
+        _isSearchingRooms || _searchResults.isNotEmpty ? [] : 
+        _searchQuery.isEmpty ? _buildings :
+        _buildings.where((building) {
+          final name = building['name'].toString().toLowerCase();
+          final description = building['description'].toString().toLowerCase();
+          final searchQuery = _searchQuery.toLowerCase();
+          
+          return name.contains(searchQuery) || description.contains(searchQuery);
+        }).toList();
+        
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Buildings & Rooms'),
+        backgroundColor: Colors.white,
+      ),
+      body: Column(
+        children: [
+          // Search bar
+          Padding(
+            padding: const EdgeInsets.all(16.0),
+            child: TextField(
+              onChanged: _performSearch,
+              decoration: InputDecoration(
+                hintText: 'Search buildings or room numbers...',
+                prefixIcon: const Icon(Icons.search),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                contentPadding: const EdgeInsets.symmetric(vertical: 0),
+              ),
+            ),
+          ),
+          
+          // Search results - if searching for rooms
+          if (_isSearchingRooms)
+            Expanded(
+              child: _searchResults.isEmpty
+                ? const Center(child: Text('No matching rooms found'))
+                : ListView.builder(
+                    padding: const EdgeInsets.all(16),
+                    itemCount: _searchResults.length,
+                    itemBuilder: (context, index) {
+                      final room = _searchResults[index];
+                      final building = room['building'];
+                      
+                      return Card(
+                        margin: const EdgeInsets.only(bottom: 12),
+                        elevation: 2,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: ListTile(
+                          contentPadding: const EdgeInsets.all(16),
+                          title: Text(
+                            room['name'],
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 16,
+                            ),
+                          ),
+                          subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const SizedBox(height: 4),
+                              Text('🏢 ${room['floor']}'),
+                              Text('📍 ${building['name']}'),
+                            ],
+                          ),
+                          leading: CircleAvatar(
+                            backgroundColor: building['color'].withOpacity(0.2),
+                            child: Icon(
+                              room['name'].contains('Computer') ? Icons.computer :
+                              room['name'].contains('Lab') ? Icons.science :
+                              room['name'].contains('Faculty') ? Icons.people :
+                              room['name'].contains('Conference') ? Icons.meeting_room :
+                              room['name'].contains('Activity') ? Icons.extension :
+                              Icons.door_front_door,
+                              color: building['color'],
+                            ),
+                          ),
+                          onTap: () {
+                            // Navigate to the StreetView page for this room
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (context) => StreetViewPage(
+                                  building: building,
+                                  room: room['name'],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      );
+                    },
+                  ),
+            )
+          else
+            // Buildings list - same as before
+            Expanded(
+              child: buildingsToShow.isEmpty
+                  ? const Center(child: Text('No buildings found'))
+                  : ListView.builder(
+                      padding: const EdgeInsets.all(16),
+                      itemCount: buildingsToShow.length,
+                      itemBuilder: (context, index) {
+                        final building = buildingsToShow[index];
+                        
+                        return Card(
+                          margin: const EdgeInsets.only(bottom: 16),
+                          elevation: 4,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(15),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            onTap: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (context) => BuildingRoomsPage(building: building),
+                                ),
+                              );
+                            },
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                // Building image placeholder
+                                Container(
+                                  height: 120,
+                                  color: building['color'],
+                                  child: Center(
+                                    child: Icon(
+                                      building['icon'],
+                                      size: 60,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ),
+                                
+                                Padding(
+                                  padding: const EdgeInsets.all(16),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        building['name'],
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 20,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Text('🏢 ${building['floors']} floors'),
+                                      const SizedBox(height: 4),
+                                      Text(building['description']),
+                                      const SizedBox(height: 8),
+                                      Row(
+                                        mainAxisAlignment: MainAxisAlignment.end,
+                                        children: [
+                                          TextButton.icon(
+                                            icon: const Icon(Icons.arrow_forward),
+                                            label: const Text('View Rooms'),
+                                            onPressed: () {
+                                              Navigator.push(
+                                                context,
+                                                MaterialPageRoute(
+                                                  builder: (context) => BuildingRoomsPage(building: building),
+                                                ),
+                                              );
+                                            },
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+// Updated BuildingRoomsPage class
+class BuildingRoomsPage extends StatelessWidget {
+  final Map<String, dynamic> building;
+  final String? highlightedRoom;
+  
+  const BuildingRoomsPage({super.key, required this.building, this.highlightedRoom});
+  
+  // Generate rooms for the building - simplified without capacity and description
+  List<Map<String, dynamic>> _generateRooms() {
+    final List<Map<String, dynamic>> rooms = [];
+    final buildingName = building['name'];
+    final numFloors = building['floors'];
+    
+    // Generate classrooms for each floor
+    for (int floor = 1; floor <= numFloors; floor++) {
+      // Regular classrooms
+      for (int roomNum = 1; roomNum <= 5; roomNum++) {
+        rooms.add({
+          'name': 'Room ${floor}0${roomNum}',
+          'floor': '${_getOrdinal(floor)} Floor',
+        });
+      }
+      
+      // Add special rooms based on building type
+      if (buildingName.contains('College')) {
+        if (floor == 1) {
+          rooms.add({
+            'name': 'Faculty Room ${floor}10',
+            'floor': '${_getOrdinal(floor)} Floor',
+          });
+        }
+        if (floor == 2) {
+          rooms.add({
+            'name': 'Computer Lab ${floor}11',
+            'floor': '${_getOrdinal(floor)} Floor',
+          });
+        }
+      } else if (buildingName.contains('Senior')) {
+        if (floor == 1) {
+          rooms.add({
+            'name': 'Science Lab ${floor}11',
+            'floor': '${_getOrdinal(floor)} Floor',
+          });
+        }
+      } else if (buildingName.contains('Junior')) {
+        if (floor == 1) {
+          rooms.add({
+            'name': 'Activity Center ${floor}12',
+            'floor': '${_getOrdinal(floor)} Floor',
+          });
+        }
+      } else if (buildingName.contains('Academic')) {
+        if (floor == 1) {
+          rooms.add({
+            'name': 'Conference Hall ${floor}15',
+            'floor': '${_getOrdinal(floor)} Floor',
+          });
+        }
+      }
+    }
+    
+    return rooms;
+  }
+  
+  // Helper function to get ordinal suffix (1st, 2nd, 3rd, etc.)
+  String _getOrdinal(int number) {
+    if (number == 1) return '1st';
+    if (number == 2) return '2nd';
+    if (number == 3) return '3rd';
+    return '${number}th';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rooms = _generateRooms();
+    
+    // Scroll to the highlighted room if provided
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (highlightedRoom != null) {
+        // Find the index of the highlighted room
+        final index = rooms.indexWhere((room) => room['name'] == highlightedRoom);
+        if (index >= 0) {
+          // Show a snackbar indicating the highlighted room
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Found: $highlightedRoom'),
+              duration: const Duration(seconds: 2),
+            ),
+          );
+        }
+      }
+    });
+    
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(building['name']),
+        backgroundColor: building['color'],
+        foregroundColor: Colors.white,
+      ),
+      body: Column(
+        children: [
+          // Building info card
+          Container(
+            width: double.infinity,
+            color: building['color'].withOpacity(0.1),
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  building['name'],
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.bold,
+                    color: building['color'],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text('${building['floors']} floors • ${rooms.length} rooms'),
+              ],
+            ),
+          ),
+          
+          // Rooms list - simplified cards
+          Expanded(
+            child: ListView.builder(
+              padding: const EdgeInsets.all(16),
+              itemCount: rooms.length,
+              itemBuilder: (context, index) {
+                final room = rooms[index];
+                final isHighlighted = room['name'] == highlightedRoom;
+                
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  elevation: isHighlighted ? 4 : 2,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: isHighlighted ? BorderSide(color: building['color'], width: 2) : BorderSide.none,
+                  ),
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.all(12),
+                    title: Text(
+                      room['name'],
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                        color: isHighlighted ? building['color'] : null,
+                      ),
+                    ),
+                    subtitle: Text('🏢 ${room['floor']}'),
+                    leading: CircleAvatar(
+                      backgroundColor: building['color'].withOpacity(0.2),
+                      child: Icon(
+                        room['name'].contains('Computer') ? Icons.computer :
+                        room['name'].contains('Lab') ? Icons.science :
+                        room['name'].contains('Faculty') ? Icons.people :
+                        room['name'].contains('Conference') ? Icons.meeting_room :
+                        room['name'].contains('Activity') ? Icons.extension :
+                        Icons.door_front_door,
+                        color: building['color'],
+                      ),
+                    ),
+                    onTap: () {
+                      // Navigate to the StreetView page for this room
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => StreetViewPage(
+                            building: building,
+                            room: room['name'],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// Updated StreetView page to use simplified asset structure
+class StreetViewPage extends StatefulWidget {
+  final Map<String, dynamic> building;
+  final String room;
+  
+  const StreetViewPage({
+    super.key, 
+    required this.building, 
+    required this.room,
+  });
+
+  @override
+  State<StreetViewPage> createState() => _StreetViewPageState();
+}
+
+class _StreetViewPageState extends State<StreetViewPage> {
+  int _currentImageIndex = 1; // Start with image 1
+  bool _hasNextImage = true;
+  bool _hasPreviousImage = false;
+  bool _panoramaExists = true; // Track if the panorama image exists
+  
+  String _getBuildingFolderName() {
+    // Convert building name to a folder-friendly format
+    if (widget.building['name'].contains('New Academic')) {
+      return 'new_academic_building';
+    } else if (widget.building['name'].contains('Junior')) {
+      return 'junior_highschool_building';
+    } else if (widget.building['name'].contains('Senior')) {
+      return 'senior_highschool_building';
+    } else if (widget.building['name'].contains('College')) {
+      return 'college_building';
+    } else {
+      // fallback
+      return widget.building['name'].toLowerCase().replaceAll(' ', '_');
+    }
+  }
+  
+  String _getRoomFolderName() {
+    // Extract the room number from the room name (e.g., "Room 101" -> "room101")
+    final roomNumber = widget.room.replaceAll(RegExp(r'[^0-9]'), '');
+    return 'room$roomNumber';
+  }
+
+  // Modified to handle dynamic asset loading
+  String _getCurrentPanoramaPath([int? imageIndex]) {
+    final buildingFolder = _getBuildingFolderName();
+    final roomFolder = _getRoomFolderName();
+    final index = imageIndex ?? _currentImageIndex;
+    
+    // This path structure should match where you place your 360 panorama images
+    // PLACE YOUR 360 IMAGES HERE:
+    // assets/
+    //   360/
+    //     building_folder_name/  (e.g., college_building)
+    //       room_folder_name/    (e.g., room101)
+    //         1.jpg              (First panorama view)
+    //         2.jpg              (Second panorama view)
+    //         3.jpg              (Third panorama view)
+    //         ...
+    return 'assets/360/$buildingFolder/$roomFolder/$index.jpg';
+  }
+
+  // Check if an image at the specified index exists
+  Future<bool> _checkImageExists(int index) async {
+    final path = _getCurrentPanoramaPath(index);
+    
+    try {
+      // Try to load the asset
+      await DefaultAssetBundle.of(context).load(path);
+      return true;
+    } catch (e) {
+      debugPrint('Asset not found: $path');
+      return false;
+    }
+  }
+  
+  // Update navigation button states with improved error handling
+  Future<void> _updateNavigationState() async {
+    try {
+      // First, check if the current panorama exists
+      final currentExists = await _checkImageExists(_currentImageIndex);
+      
+      // Only check for next/previous if the current one exists
+      final hasNext = currentExists ? await _checkImageExists(_currentImageIndex + 1) : false;
+      final hasPrevious = _currentImageIndex > 1;
+      
+      if (mounted) {
+        setState(() {
+          _hasNextImage = hasNext;
+          _hasPreviousImage = hasPrevious;
+          _panoramaExists = currentExists;
+        });
+      }
+    } catch (e) {
+      // Handle any errors in the update process
+      debugPrint('Error checking panorama images: $e');
+      if (mounted) {
+        setState(() {
+          _panoramaExists = false;
+        });
+      }
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    // Check for panorama availability on load
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      // Show loading indicator
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Loading panorama...'),
+          duration: Duration(seconds: 1),
+        )
+      );
+      
+      _updateNavigationState();
+    });
+  }
+
+  // Navigate to the next panorama image
+  void _nextImage() async {
+    if (_hasNextImage) {
+      setState(() {
+        _currentImageIndex++;
+        // Enable back button immediately since we're moving forward
+        _hasPreviousImage = true;
+        // Temporarily disable next button until we check
+        _hasNextImage = false;
+        // Set panorama to loading state
+        _panoramaExists = true; // Optimistic update
+      });
+      
+      // Update navigation state for the new image
+      _updateNavigationState();
+    }
+  }
+  
+  // Navigate to the previous panorama image
+  void _previousImage() {
+    if (_hasPreviousImage) {
+      setState(() {
+        _currentImageIndex--;
+        
+        // Update button states immediately
+        _hasPreviousImage = _currentImageIndex > 1;
+        // Always enable next button since we're going back
+        _hasNextImage = true;
+        // Set panorama to loading state
+        _panoramaExists = true; // Optimistic update
+      });
+      
+      // Check if the image actually exists
+      _updateNavigationState();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final panoramaPath = _getCurrentPanoramaPath();
+    
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('${widget.room} - View ${_currentImageIndex}'),
+        backgroundColor: widget.building['color'],
+        foregroundColor: Colors.white,
+      ),
+      body: Stack(
+        children: [
+          // 360° panorama viewer with robust error handling
+          if (_panoramaExists)
+            PanoramaViewer(
+              animSpeed: 0.0,
+              child: Image.asset(
+                panoramaPath,
+                errorBuilder: (context, error, stackTrace) {
+                  debugPrint('Failed to load panorama: $panoramaPath');
+                  // Set state to show error widget
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted) {
+                      setState(() {
+                        _panoramaExists = false;
+                      });
+                    }
+                  });
+                  return const SizedBox(); // Empty widget while waiting for state update
+                },
+              ),
+            )
+          else
+            // Show error state if we know panorama doesn't exist
+            _buildImageErrorWidget(),
+          
+          // Navigation buttons (left/right)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 100, // Position above the info panel
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                // Previous image button
+                Padding(
+                  padding: const EdgeInsets.only(left: 16.0),
+                  child: FloatingActionButton(
+                    onPressed: _hasPreviousImage ? _previousImage : null,
+                    backgroundColor: _hasPreviousImage 
+                        ? widget.building['color'] 
+                        : Colors.grey.withOpacity(0.5),
+                    heroTag: 'previous',
+                    child: const Icon(Icons.arrow_back),
+                  ),
+                ),
+                
+                // Next image button
+                Padding(
+                  padding: const EdgeInsets.only(right: 16.0),
+                  child: FloatingActionButton(
+                    onPressed: _hasNextImage ? _nextImage : null,
+                    backgroundColor: _hasNextImage 
+                        ? widget.building['color'] 
+                        : Colors.grey.withOpacity(0.5),
+                    heroTag: 'next',
+                    child: const Icon(Icons.arrow_forward),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          
+          // Info panel at the bottom
+          Positioned(
+            bottom: 0,
+            left: 0,
+            right: 0,
+            child: Container(
+              padding: const EdgeInsets.all(16),
+              color: Colors.black45,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    widget.room,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        '${widget.building['name']}',
+                        style: const TextStyle(color: Colors.white70),
+                      ),
+                      // Display current view number
+                      Text(
+                        'View $_currentImageIndex${_hasNextImage ? ' of ?' : _hasPreviousImage ? '+' : ''}',
+                        style: const TextStyle(color: Colors.white70),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (_panoramaExists) ...[
+                        const Icon(Icons.zoom_out_map, color: Colors.white70),
+                        const SizedBox(width: 8),
+                        const Text(
+                          'Drag to look around, pinch to zoom',
+                          style: TextStyle(color: Colors.white70),
+                        ),
+                      ] else
+                        const Text(
+                          'Image not available',
+                          style: TextStyle(color: Colors.white70),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+  
+  // Improved error widget with more helpful instructions
+  Widget _buildImageErrorWidget() {
+    return Center(
+      child: Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: Colors.black54,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.panorama_photosphere,
+              color: Colors.white,
+              size: 64,
+            ),
+            const SizedBox(height: 16),
+            const Text(
+              '360° panorama not available',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Room: ${widget.room} in ${widget.building['name']}',
+              style: const TextStyle(
+                color: Colors.white70,
+                fontSize: 16,
+              ),
+            ),
+            const SizedBox(height: 24),
+            const Text(
+              'To add panoramas:',
+              style: TextStyle(color: Colors.white70),
+            ),
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: Colors.black38,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '1. Create folder: assets/360/${_getBuildingFolderName()}/${_getRoomFolderName()}/',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontFamily: 'monospace',
+                      fontSize: 10,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    '2. Add numbered images: 1.jpg, 2.jpg, etc.',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontFamily: 'monospace',
+                      fontSize: 10,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    '3. Add the room folder to pubspec.yaml assets',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontFamily: 'monospace',
+                      fontSize: 10,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

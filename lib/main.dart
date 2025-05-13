@@ -9,6 +9,7 @@ import 'maps/campus_map.dart';
 import 'augmentedReality.dart';
 import 'settings.dart';
 import 'about.dart';
+import 'rooms.dart'; // Add this import
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -27,7 +28,7 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'ECU Maps',
+      title: 'PCU Maps',
       theme: ThemeData(
         primarySwatch: Colors.blue,
         scaffoldBackgroundColor: Colors.white,
@@ -258,6 +259,10 @@ class _LocationSearchPageState extends State<LocationSearchPage> {
           }),
           _buildDrawerItem(context, Icons.navigation, 'Navigation', null, () {
             _navigateToPage(context, CampusMap());
+          }),
+          // Add the new Rooms menu item with door icon
+          _buildDrawerItem(context, Icons.meeting_room, 'Rooms', null, () {
+            _navigateToPage(context, const RoomsPage());
           }),
           _buildDrawerItem(context, Icons.view_in_ar, 'Augmented Reality', null, () {
             _navigateToPage(context, AugmentedRealityPage(cameras: widget.cameras));

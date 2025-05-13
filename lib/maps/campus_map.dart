@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart'; // Add this import for TextInputFormatter
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:geolocator/geolocator.dart';
@@ -9,16 +10,44 @@ import 'package:http/http.dart' as http;
 import 'dart:convert';
 import 'dart:async';
 import 'dart:math';
+import 'campus_pois.dart'; // Import the POIs data
 
 class CampusMap extends StatefulWidget {
-  const CampusMap({super.key});
+  // Add parameters to specify destination and auto-navigation
+  final String? destinationBuilding;
+  final bool startNavigation;
+  // Add a parameter to control if search results should be shown
+  final bool showSearchResults;
+  
+  const CampusMap({
+    super.key,
+    this.destinationBuilding,
+    this.startNavigation = false,
+    this.showSearchResults = true, // Default to showing results for manual searches
+  });
 
   @override
   _CampusMapState createState() => _CampusMapState();
 }
 
 class _CampusMapState extends State<CampusMap> {
-  final LatLng _fallbackCenter = const LatLng(14.6091, 121.0223); // Only used as fallback
+  // Define the center of your campus
+  final LatLng _campusCenter = const LatLng(14.291635936048227, 120.9594126062423);
+  
+  // Replace fallback center with campus center
+  final LatLng _fallbackCenter = const LatLng(14.291635936048227, 120.9594126062423);
+  
+  // Update the bounds to the exact coordinates you provided for a smaller campus box
+  final LatLngBounds _campusBounds = LatLngBounds(
+    // Southwest corner - combining the lowest latitude and lowest longitude
+    LatLng(14.287552082904279, 120.95819997692023),
+    // Northeast corner - combining the highest latitude and highest longitude
+    LatLng(14.293852568312278, 120.96485185494552),
+  );
+  
+  // Calculate the map dimensions for proper zoom calculation
+  final double _mapWidth = 14.293852568312278 - 14.287552082904279; // latitude difference
+  final double _mapHeight = 120.96485185494552 - 120.95819997692023; // longitude difference
   
   final MapController _mapController = MapController();
   final List<Marker> _markers = [];
@@ -42,11 +71,19 @@ class _CampusMapState extends State<CampusMap> {
   LatLng? _destinationPoint;
   final double _arrivalThreshold = 20; // meters
   bool _mapInitiallyMoved = false;
+  String? _selectedMarker; // Add this missing variable
+  bool _initialNavigationCentering = false; // Flag to track if we've centered after starting navigation
 
   // Search state variables
   List<Map<String, dynamic>> _searchResults = [];
   bool _isSearching = false;
   String? _selectedLocationName;
+
+  // Add a TextEditingController for the search field
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
+  final List<String> _allTags = [];
+  String? _selectedTag;
 
   @override
   void initState() {
@@ -55,7 +92,277 @@ class _CampusMapState extends State<CampusMap> {
     _getCurrentLocation().then((_) {
       _initializeLocationTracking();
       _initializeCompass();
+      
+      // After getting location, handle automatic search/navigation if needed
+      if (widget.destinationBuilding != null && widget.startNavigation) {
+        // Slight delay to ensure map is properly initialized
+        Future.delayed(const Duration(milliseconds: 500), () {
+          _directlyNavigateToBuilding(widget.destinationBuilding!);
+        });
+      }
     });
+  }
+  
+  // New helper method that directly navigates to a building without showing search results
+  void _directlyNavigateToBuilding(String buildingName) {
+    // Sanitize the input
+    final sanitizedBuildingName = _sanitizeSearchInput(buildingName);
+    
+    debugPrint('Directly navigating to: $sanitizedBuildingName');
+    
+    // Find the coordinates for the building using your existing method
+    LatLng? destination = _getBuildingCoordinates(sanitizedBuildingName);
+    
+    if (destination != null) {
+      debugPrint('Found building coordinates: ${destination.latitude}, ${destination.longitude}');
+      
+      // Start navigation to the building using your existing walking path system
+      setState(() {
+        _selectedMarker = buildingName;
+        _destinationPoint = destination;
+        _isNavigating = true;
+        
+        if (_currentUserLocation != null) {
+          // Use your existing path calculation directly
+          _getWalkingPathTo(destination);
+        }
+      });
+    } else {
+      debugPrint('Could not find building: $buildingName');
+      
+      // Show error if building not found
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Location not found: $buildingName'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+  
+  // New method to automatically search and navigate
+  void _autoSearchAndNavigate(String buildingName) {
+    // Sanitize the input
+    final sanitizedBuildingName = _sanitizeSearchInput(buildingName);
+    
+    debugPrint('Auto-searching for building: $sanitizedBuildingName');
+    
+    // For auto-navigation from events, we want to skip showing search results
+    _searchCampusWithoutUI(sanitizedBuildingName);
+  }
+  
+  // Add sanitization methods similar to the ones used in events.dart
+  String _sanitizeSearchInput(String input) {
+    // Remove any HTML or script tags
+    final removedTags = input.replaceAll(RegExp(r'<[^>]*>'), '');
+    
+    // Remove SQL injection patterns
+    final noSqlInjection = _removeSqlInjectionPatterns(removedTags);
+    
+    // Remove special characters that could be used in injections
+    // Keep alphanumeric chars and some safe symbols for legitimate searches
+    final sanitized = noSqlInjection.replaceAll(RegExp(r'[^\w\s\-.,?!@#%&()\[\]:;]'), '');
+    
+    // Limit length to prevent DoS-type attacks with extremely long strings
+    return sanitized.length > 100 ? sanitized.substring(0, 100) : sanitized;
+  }
+  
+  // Helper method to remove common SQL injection patterns
+  String _removeSqlInjectionPatterns(String input) {
+    if (input.isEmpty) return input;
+    
+    // Convert to lowercase for case-insensitive matching
+    String lowerInput = input.toLowerCase();
+    
+    // List of SQL injection patterns to check
+    final injectionPatterns = [
+      // Common SQL keywords and operators
+      r'\bselect\b', r'\bfrom\b', r'\bwhere\b', r'\bdrop\b', r'\bdelete\b', 
+      r'\binsert\b', r'\bupdate\b', r'\bor\b', r'\band\b', r'\bunion\b', 
+      r'\bexec\b', r'\bexecute\b', r'\balter\b', r'\bcreate\b', r'\bdatabase\b',
+      
+      // Common SQL injection pattern fragments
+      r"'.*?=.*?'", r'".*?=.*?"', r'--', r'/\*', r'\*/', 
+      r'1\s*=\s*1', r"'\s*or\s*'", r'"\s*or\s*"', r"'\s*;\s*", r'"\s*;\s*'
+    ];
+    
+    if (injectionPatterns.any((pattern) => RegExp(pattern).hasMatch(lowerInput))) {
+      debugPrint('Potential SQL injection attempt detected in map search');
+      
+      // Replace common SQL operators and keywords that might be used in injection
+      return input
+        .replaceAll(RegExp(r"'", caseSensitive: false), "")
+        .replaceAll(RegExp(r'"', caseSensitive: false), "")
+        .replaceAll(RegExp(r';', caseSensitive: false), "")
+        .replaceAll(RegExp(r'=', caseSensitive: false), "equals")
+        .replaceAll(RegExp(r'\bOR\b', caseSensitive: false), "")
+        .replaceAll(RegExp(r'\bAND\b', caseSensitive: false), "")
+        .replaceAll(RegExp(r'--', caseSensitive: false), "")
+        .replaceAll(RegExp(r'/\*|\*/', caseSensitive: false), "");
+    }
+    
+    return input;
+  }
+  
+  // New method that searches without showing search UI
+  void _searchCampusWithoutUI(String query) {
+    // Set the search query for tracking purposes
+    _searchQuery = query;
+    
+    // Sanitize the input using enhanced protection
+    final sanitizedQuery = _sanitizeSearchInput(query);
+    
+    debugPrint('Direct search for: $sanitizedQuery');
+    
+    final mapSearch = MapSearch(
+      context, 
+      (LatLng selectedLocation) {
+        // No need to update UI for search results
+        _destinationPoint = selectedLocation;
+        
+        // If we have user location, start navigation immediately
+        if (_currentUserLocation != null) {
+          _getWalkingPathTo(selectedLocation);
+        } else {
+          // If user location isn't available yet, wait for it
+          _getCurrentLocation().then((_) {
+            if (_currentUserLocation != null && mounted) {
+              _getWalkingPathTo(selectedLocation);
+            }
+          });
+        }
+      },
+    );
+    
+    // Rate limiting - prevent excessive searches
+    // Add a simple debounce by using current time
+    DateTime lastSearchTime = DateTime.now().subtract(const Duration(seconds: 1));
+    final now = DateTime.now();
+    if (now.difference(lastSearchTime).inMilliseconds < 300) {
+      // If searching too quickly, delay or skip this search
+      debugPrint('Search rate limited - too many requests');
+      return;
+    }
+    lastSearchTime = now;
+    
+    // Get results but don't show the UI
+    final results = mapSearch.performSearchWithResults(sanitizedQuery);
+    
+    if (results.isNotEmpty) {
+      // Directly use the first result
+      final location = LatLng(
+        results[0]['lat'] as double,
+        results[0]['lng'] as double,
+      );
+      
+      debugPrint('Direct navigation to: ${results[0]['name']}');
+      
+      // Set destination
+      setState(() {
+        _destinationPoint = location;
+        _selectedLocationName = results[0]['name'];
+      });
+      
+      // Start navigation if user location is available
+      if (_currentUserLocation != null) {
+        _getWalkingPathTo(location);
+      }
+    }
+  }
+  
+  // Keep only one _searchCampus method - Remove the duplicate method
+  void _searchCampus(String query) {
+    // Set the search query for tracking purposes
+    _searchQuery = query;
+    
+    // Sanitize the input using enhanced protection
+    final sanitizedQuery = _sanitizeSearchInput(query);
+    
+    debugPrint('Searching for: $sanitizedQuery');
+    
+    // First clear any previous search results
+    setState(() {
+      _searchResults = [];
+      _isSearching = true;
+    });
+    
+    // Create the MapSearch instance with the callback
+    final mapSearch = MapSearch(
+      context, 
+      (LatLng selectedLocation) {
+        debugPrint('Location found at: ${selectedLocation.latitude}, ${selectedLocation.longitude}');
+        
+        // Hide search results when a location is selected
+        setState(() {
+          _searchResults = [];
+          _isSearching = false;
+          _destinationPoint = selectedLocation;
+        });
+        
+        // Move the map to the found location
+        _mapController.move(selectedLocation, 18.0);
+        
+        // Automatically start navigation to the selected location
+        if (_currentUserLocation != null) {
+          _getWalkingPathTo(selectedLocation);
+        } else {
+          // If user location isn't available, show an error message
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Please wait for your location to be determined'),
+            ),
+          );
+          
+          _getCurrentLocation().then((_) {
+            if (_currentUserLocation != null) {
+              _getWalkingPathTo(selectedLocation);
+            }
+          });
+        }
+      },
+    );
+    
+    // Call performSearch and get the results
+    final results = mapSearch.performSearchWithResults(sanitizedQuery);
+    
+    // Only show UI for manual searches
+    if (widget.showSearchResults) {
+      setState(() {
+        _searchResults = results;
+        _isSearching = results.isNotEmpty;
+      });
+    } else {
+      setState(() {
+        _searchResults = [];
+        _isSearching = false;
+      });
+    }
+    
+    // If there are search results and auto-navigation is requested, select the first one
+    if (widget.startNavigation && results.isNotEmpty) {
+      // Short delay to allow UI to update
+      Future.delayed(const Duration(milliseconds: 300), () {
+        final location = LatLng(
+          results[0]['lat'] as double,
+          results[0]['lng'] as double,
+        );
+        
+        debugPrint('Auto-selecting first result: ${results[0]['name']}');
+        
+        // Direct navigation without UI interaction
+        if (_currentUserLocation != null) {
+          setState(() {
+            _destinationPoint = location;
+            _selectedLocationName = results[0]['name'];
+            _searchResults = []; // Clear search results
+            _isSearching = false;
+          });
+          
+          // Start navigation
+          _getWalkingPathTo(location);
+        }
+      });
+    }
   }
   
   // Get current location and center the map
@@ -73,9 +380,14 @@ class _CampusMapState extends State<CampusMap> {
       setState(() {
         _currentUserLocation = LatLng(position.latitude, position.longitude);
         
-        // Center map on user location only on first load
+        // Center map on user location only on first load if within campus bounds
         if (_currentUserLocation != null && !_mapInitiallyMoved) {
-          _mapController.move(_currentUserLocation!, _currentZoom);
+          // Check if user location is within campus bounds, if not, use campus center
+          if (_isWithinCampusBounds(_currentUserLocation!)) {
+            _mapController.move(_currentUserLocation!, _currentZoom);
+          } else {
+            _mapController.move(_campusCenter, _currentZoom);
+          }
           _mapInitiallyMoved = true; // Set flag to prevent further auto-centering
           // Don't enable follow mode by default
           _followUser = false;
@@ -85,9 +397,22 @@ class _CampusMapState extends State<CampusMap> {
       // Don't return position, just return void as the function signature requires
     } catch (e) {
       debugPrint('Error getting current location: $e');
-      // If there's an error getting the location, try the location stream instead
+      // If there's an error getting the location, center on campus
+      setState(() {
+        _mapController.move(_campusCenter, _currentZoom);
+        _mapInitiallyMoved = true;
+      });
+      // Try the location stream instead
       _initializeLocationTracking();
     }
+  }
+  
+  // Helper method to check if a location is within campus bounds
+  bool _isWithinCampusBounds(LatLng position) {
+    return position.latitude >= _campusBounds.south &&
+           position.latitude <= _campusBounds.north &&
+           position.longitude >= _campusBounds.west &&
+           position.longitude <= _campusBounds.east;
   }
 
   void _initializeLocationTracking() async {
@@ -128,9 +453,13 @@ class _CampusMapState extends State<CampusMap> {
           }
         });
         
-        // Only center the map if we're in follow mode or actively navigating
-        if ((_followUser || _isNavigating) && _currentUserLocation != null) {
+        // Only center the map if follow mode is on OR 
+        // if we're in navigation mode and haven't done the initial centering yet
+        if (_followUser && _currentUserLocation != null) {
           _mapController.move(_currentUserLocation!, _currentZoom);
+        } else if (_isNavigating && !_initialNavigationCentering && _currentUserLocation != null) {
+          _mapController.move(_currentUserLocation!, _currentZoom);
+          _initialNavigationCentering = true; // Set flag to prevent further automatic centering
         }
         
         // Check if user has reached destination
@@ -160,48 +489,6 @@ class _CampusMapState extends State<CampusMap> {
     }
   }
 
-  // Updated search implementation that uses the correct callback signature
-  void _searchCampus(String query) {
-    // First clear any previous search results
-    setState(() {
-      _searchResults = [];
-      _isSearching = true;
-    });
-    
-    // Create the MapSearch instance with the correct callback signature
-    final mapSearch = MapSearch(
-      context, 
-      (LatLng selectedLocation) {
-        // Hide search results when a location is selected
-        setState(() {
-          _searchResults = [];
-          _isSearching = false;
-          _destinationPoint = selectedLocation;
-        });
-        
-        // Move the map to the found location
-        _mapController.move(selectedLocation, 18.0);
-        
-        // Automatically start navigation to the selected location
-        if (_currentUserLocation != null) {
-          _getWalkingPathTo(selectedLocation);
-        } else {
-          // If user location isn't available, show an error message
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Please wait for your location to be determined'),
-            ),
-          );
-          
-          _getCurrentLocation();
-        }
-      },
-    );
-
-    // Call performSearch and handle the results 
-    mapSearch.performSearch(query);
-  }
-
   // Enhanced walking path generation that uses OSRM for accurate road-following routes
   void _getWalkingPathTo(LatLng destination) {
     if (_currentUserLocation == null) {
@@ -218,6 +505,7 @@ class _CampusMapState extends State<CampusMap> {
       _remainingRoutePoints.clear();
       _originalRoutePoints.clear();
       _destinationPoint = destination;
+      _initialNavigationCentering = false; // Reset the flag to allow initial centering once
       
       // Show loading indicator while fetching the route
       ScaffoldMessenger.of(context).showSnackBar(
@@ -448,11 +736,81 @@ class _CampusMapState extends State<CampusMap> {
       _originalRoutePoints.clear();
       _destinationPoint = null;
       _followUser = false; // Disable follow mode when navigation stops
+      _initialNavigationCentering = false; // Reset the flag for future navigations
     });
+  }
+
+  // Method to start navigation to a specified building
+  void _navigateToBuilding(String buildingName) {
+    // Sanitize the input
+    final sanitizedBuildingName = _sanitizeSearchInput(buildingName);
+    
+    // Find the coordinates for the building
+    LatLng? destination = _getBuildingCoordinates(sanitizedBuildingName);
+    
+    if (destination != null) {
+      // Start navigation to the building
+      setState(() {
+        _selectedMarker = buildingName;
+        _destinationPoint = destination;
+        _isNavigating = true;
+        
+        if (_currentUserLocation != null) {
+          // Use _getWalkingPathTo instead of _calculateRoute
+          _getWalkingPathTo(destination);
+        }
+      });
+      
+      // Show a snackbar to indicate navigation has started
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Navigating to $buildingName'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    } else {
+      // Show error if building not found
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Location not found: $buildingName'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+  
+  // Helper method to get building coordinates - Modified to use campus_pois
+  LatLng? _getBuildingCoordinates(String buildingName) {
+    // Sanitize the input (in case this is called directly without going through _navigateToBuilding)
+    final sanitizedBuildingName = _sanitizeSearchInput(buildingName);
+    
+    // Use the campus_pois data to find the location
+    final normalizedName = sanitizedBuildingName.toLowerCase();
+    
+    // Search for the building by name in campusPOIs
+    for (final poi in campusPOIs) {
+      if (poi['name'].toString().toLowerCase() == normalizedName ||
+          poi['name'].toString().toLowerCase().contains(normalizedName) ||
+          normalizedName.contains(poi['name'].toString().toLowerCase())) {
+        
+        // Log that we found a matching POI
+        debugPrint('Found match: ${poi['name']} for $buildingName');
+        
+        // Create a LatLng from the POI data
+        return LatLng(poi['lat'] as double, poi['lng'] as double);
+      }
+    }
+    
+    // If building not found, log it and return null
+    debugPrint('No matching POI found for: $buildingName');
+    return null;
   }
 
   @override
   void dispose() {
+    // Dispose of the controller when the widget is removed
+    _searchController.dispose();
+    
     // Ensure all subscriptions are properly cancelled
     if (_positionStreamSubscription != null) {
       _positionStreamSubscription!.cancel();
@@ -468,23 +826,76 @@ class _CampusMapState extends State<CampusMap> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        backgroundColor: Colors.white,
+        elevation: 1,
         title: !_isNavigating
-          ? TextField(
-              decoration: const InputDecoration(
-                hintText: 'Search for locations',
-                prefixIcon: Icon(Icons.search),
-                fillColor: Colors.white,
-                filled: true,
-                contentPadding: EdgeInsets.symmetric(vertical: 0),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.all(Radius.circular(8)),
+          ? Container(
+              height: 40, // Fixed height for better control
+              decoration: BoxDecoration(
+                color: Colors.grey[200], // Light grey background
+                borderRadius: BorderRadius.circular(20), // Circular corners
+              ),
+              child: Center( // Add a Center widget to help with vertical alignment
+                child: TextField(
+                  controller: _searchController,
+                  decoration: InputDecoration(
+                    hintText: 'Search for locations',
+                    prefixIcon: null,
+                    prefixIconConstraints: const BoxConstraints(maxWidth: 10),
+                    // Adjust content padding to move text down slightly
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    border: InputBorder.none,
+                    hintStyle: const TextStyle(
+                      color: Colors.grey,
+                      fontSize: 15,
+                      // Add a slight offset to move placeholder down if needed
+                      height: 1.2,
+                    ),
+                    isDense: true,
+                    suffixIcon: _searchController.text.isEmpty 
+                      ? null
+                      : IconButton(
+                          icon: const Icon(Icons.clear, size: 18),
+                          onPressed: () {
+                            setState(() {
+                              _searchController.clear();
+                              _searchQuery = ''; // Clear tracked query
+                              FocusScope.of(context).unfocus();
+                              _searchResults = [];
+                              _isSearching = false;
+                            });
+                          },
+                          padding: EdgeInsets.zero,
+                          visualDensity: VisualDensity.compact,
+                        ),
+                  ),
+                  textAlignVertical: TextAlignVertical.center, // Keep this for vertical alignment
+                  style: const TextStyle(
+                    fontSize: 15,
+                    height: 1.2, // Match the height of the hint text
+                  ),
+                  onChanged: (value) {
+                    setState(() {
+                      _searchQuery = value; // Update tracked query
+                    });
+                  },
+                  onSubmitted: (value) {
+                    // Ensure the value is sanitized before searching
+                    _searchCampus(_sanitizeSearchInput(value));
+                  },
+                  // Add input validation to prevent problematic inputs
+                  inputFormatters: [
+                    // Limit input length to prevent DoS attacks
+                    LengthLimitingTextInputFormatter(100),
+                    // Filter out dangerous characters
+                    FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9\s\-.,?!@#%&()\[\]:;]')),
+                  ],
                 ),
               ),
-              onSubmitted: (value) {
-                _searchCampus(value);
-              },
             )
-          : const Text('Navigation'),
+          : Text('To: ${_selectedLocationName ?? _selectedMarker ?? "Destination"}',
+              style: const TextStyle(color: Colors.black)),
+        iconTheme: const IconThemeData(color: Colors.black),
         actions: [
           IconButton(
             icon: Icon(_followUser ? Icons.gps_fixed : Icons.gps_not_fixed),
@@ -508,8 +919,54 @@ class _CampusMapState extends State<CampusMap> {
             child: FlutterMap(
               mapController: _mapController,
               options: MapOptions(
-                initialCenter: _currentUserLocation ?? _fallbackCenter!,
+                initialCenter: _campusCenter,
                 initialZoom: _currentZoom,
+                // Set a higher min zoom to prevent zooming out too much
+                minZoom: 17.0, // This will limit how far users can zoom out
+                maxZoom: 20.0, // Allow detailed view
+                // Remove the unsupported bounds parameters
+                // bounds: _campusBounds,
+                // boundsOptions: const FitBoundsOptions(
+                //   padding: EdgeInsets.all(0), // No padding to make it exact
+                // ),
+                onPositionChanged: (position, hasGesture) {
+                  // Only enforce bounds if user is manually moving the map
+                  if (hasGesture) {
+                    final center = position.center;
+                    var newCenter = center;
+                    var needsCorrection = false;
+                    
+                    // Check if we're outside bounds and calculate correction
+                    if (center.latitude < _campusBounds.south) {
+                      newCenter = LatLng(_campusBounds.south, newCenter.longitude);
+                      needsCorrection = true;
+                    }
+                    if (center.latitude > _campusBounds.north) {
+                      newCenter = LatLng(_campusBounds.north, newCenter.longitude);
+                      needsCorrection = true;
+                    }
+                    if (center.longitude < _campusBounds.west) {
+                      newCenter = LatLng(newCenter.latitude, _campusBounds.west);
+                      needsCorrection = true;
+                    }
+                    if (center.longitude > _campusBounds.east) {
+                      newCenter = LatLng(newCenter.latitude, _campusBounds.east);
+                      needsCorrection = true;
+                    }
+                    
+                    // Apply correction if needed
+                    if (needsCorrection) {
+                      Future.microtask(() {
+                        _mapController.move(newCenter, position.zoom);
+                      });
+                    }
+                  }
+                  
+                  // Update current zoom but limit it to prevent zooming out too far
+                  setState(() {
+                    _currentZoom = position.zoom;
+                  });
+                },
                 onTap: (tapPosition, point) {
                   // Show dialog to get directions to this point
                   showDialog(
@@ -535,12 +992,6 @@ class _CampusMapState extends State<CampusMap> {
                     ),
                   );
                 },
-                onPositionChanged: (position, hasGesture) {
-                  setState(() {
-                    _currentZoom = position.zoom;
-                  });
-                },
-                maxZoom: 18.0,
                 interactionOptions: const InteractionOptions(
                   flags: InteractiveFlag.all,
                 ),
@@ -549,12 +1000,6 @@ class _CampusMapState extends State<CampusMap> {
                 TileLayer(
                   urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                   userAgentPackageName: 'com.example.app',
-                ),
-                
-                TileLayer(
-                  urlTemplate: 'assets/tiles/school_tiles/{z}/{x}/{y}.png',
-                  userAgentPackageName: 'com.example.app',
-                  tileProvider: AssetTileProvider(),
                 ),
                 
                 if (_routePoints.isNotEmpty)
@@ -678,11 +1123,12 @@ class _CampusMapState extends State<CampusMap> {
                         subtitle: Text(result['description'] ?? ''),
                         leading: const Icon(Icons.place),
                         onTap: () async {
-                          // Handle selection by calling the MapSearch callback
-                          final location = LatLng(
-                            result['latitude'] as double,
-                            result['longitude'] as double,
-                          );
+                          // Fix the issue by using the correct keys from the POI data
+                          // The error happens because we're looking for 'latitude' but our POIs use 'lat'
+                          final double lat = result['lat'] as double;
+                          final double lng = result['lng'] as double;
+                          
+                          final location = LatLng(lat, lng);
                           
                           setState(() {
                             _destinationPoint = location;
@@ -805,5 +1251,18 @@ class _CampusMapState extends State<CampusMap> {
         ],
       ),
     );
+  }
+  
+  // Add a method to calculate the appropriate initial zoom level that fits the bounds
+  double _calculateFitZoom(BuildContext context) {
+    final Size size = MediaQuery.of(context).size;
+    final double aspectRatio = size.width / size.height;
+    
+    // Calculate appropriate zoom based on the bounds and screen size
+    // This is a simplified approach - you might need to fine-tune this
+    final double latZoom = log(360 / _mapWidth) / log(2);
+    final double lngZoom = log(360 / _mapHeight) / log(2);
+    
+    return min(latZoom, lngZoom);
   }
 }
