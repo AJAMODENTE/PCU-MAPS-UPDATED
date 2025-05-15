@@ -15,31 +15,35 @@ class _RoomsPageState extends State<RoomsPage> {
   final List<Map<String, dynamic>> _buildings = [
     {
       'name': 'New Academic Building',
-      'floors': 4,
+      // HIGHLIGHT: Here you set the maximum floor for this building
+      'floors': 7, // Change this number to set the maximum floor (e.g., 7)
       'description': 'Contains modern classrooms and faculty offices',
-      'image': 'assets/building_images/new_academic.png', // Updated to use actual image path
+      'image': 'assets/building_images/new_academic.jpg', // Updated to use actual image path
       'color': Colors.blue.shade700,
       'fallbackIcon': Icons.school, // Keep icon as fallback
     },
     {
       'name': 'Junior Highschool Building',
-      'floors': 3,
+      // HIGHLIGHT: Here you set the maximum floor for this building
+      'floors': 3, // Change this number to set the maximum floor
       'description': 'Dedicated to junior high school students and activities',
-      'image': 'assets/building_images/jhs.png', // Updated to use actual image path
+      'image': 'assets/building_images/jhs.jpg', // Updated to use actual image path
       'color': Colors.green.shade600,
       'fallbackIcon': Icons.menu_book, // Keep icon as fallback
     },
     {
       'name': 'Senior Highschool Building',
-      'floors': 3,
+      // HIGHLIGHT: Here you set the maximum floor for this building
+      'floors': 1, // Change this number to set the maximum floor
       'description': 'Houses classrooms and laboratories for senior high students',
-      'image': 'assets/building_images/shs.png', // Updated to use actual image path
+      'image': 'assets/building_images/shs.jpg', // Updated to use actual image path
       'color': Colors.orange.shade700,
       'fallbackIcon': Icons.science, // Keep icon as fallback
     },
     {
       'name': 'College Building',
-      'floors': 5,
+      // HIGHLIGHT: Here you set the maximum floor for this building
+      'floors': 3, // Change this number to set the maximum floor
       'description': 'Main building for college courses and administration',
       'image': 'assets/building_images/college.jpg', // Updated to use actual image path
       'color': Colors.purple.shade600,
@@ -47,12 +51,22 @@ class _RoomsPageState extends State<RoomsPage> {
     },
     {
       'name': 'Elementary Building',
-      'floors': 3,
+      // HIGHLIGHT: Here you set the maximum floor for this building
+      'floors': 2, // Change this number to set the maximum floor
       'description': 'Building for elementary school students',
-      'image': 'assets/building_images/elementary.png', // Updated to use actual image path
+      'image': 'assets/building_images/elementary.jpg', // Updated to use actual image path
       'color': Colors.pink.shade600,
       'fallbackIcon': Icons.account_balance, // Keep icon as fallback
     },
+    // HIGHLIGHT: Add more buildings here with their respective maximum floors
+    // {
+    //   'name': 'New Building Name',
+    //   'floors': N, // Set the number of floors for this building
+    //   'description': 'Description of the building',
+    //   'image': 'assets/building_images/image_name.png',
+    //   'color': Colors.someColor.shade700,
+    //   'fallbackIcon': Icons.some_icon,
+    // },
   ];
 
   // Add search controller and search state variables
@@ -512,58 +526,64 @@ class BuildingRoomsPage extends StatelessWidget {
   
   const BuildingRoomsPage({super.key, required this.building, this.highlightedRoom});
   
-  // Generate rooms for the building - simplified without capacity and description
+  // Generate rooms for the building - now with custom room definitions instead of auto-generation
   List<Map<String, dynamic>> _generateRooms() {
     final List<Map<String, dynamic>> rooms = [];
     final buildingName = building['name'];
-    final numFloors = building['floors'];
     
-    // Generate classrooms for each floor
-    for (int floor = 1; floor <= numFloors; floor++) {
-      // Regular classrooms
-      for (int roomNum = 1; roomNum <= 5; roomNum++) {
-        rooms.add({
-          'name': 'Room ${floor}0$roomNum',
-          'floor': '${_getOrdinal(floor)} Floor',
-        });
-      }
-      
-      // Add special rooms based on building type
-      if (buildingName.contains('College')) {
-        if (floor == 1) {
-          rooms.add({
-            'name': 'Faculty Room ${floor}10',
-            'floor': '${_getOrdinal(floor)} Floor',
-          });
-        }
-        if (floor == 2) {
-          rooms.add({
-            'name': 'Computer Lab ${floor}11',
-            'floor': '${_getOrdinal(floor)} Floor',
-          });
-        }
-      } else if (buildingName.contains('Senior')) {
-        if (floor == 1) {
-          rooms.add({
-            'name': 'Science Lab ${floor}11',
-            'floor': '${_getOrdinal(floor)} Floor',
-          });
-        }
-      } else if (buildingName.contains('Junior')) {
-        if (floor == 1) {
-          rooms.add({
-            'name': 'Activity Center ${floor}12',
-            'floor': '${_getOrdinal(floor)} Floor',
-          });
-        }
-      } else if (buildingName.contains('Academic')) {
-        if (floor == 1) {
-          rooms.add({
-            'name': 'Conference Hall ${floor}15',
-            'floor': '${_getOrdinal(floor)} Floor',
-          });
-        }
-      }
+    // Define your custom rooms for each building here
+    if (buildingName.contains('College')) {
+      // College Building Rooms - Add your custom rooms here
+      rooms.addAll([
+        {'name': 'Room 301', 'floor': '3rd Floor'},
+        {'name': 'Room 302', 'floor': '3rd Floor'},
+        {'name': 'Room 303', 'floor': '3rd Floor'},
+        {'name': 'Room 304', 'floor': '3rd Floor'},
+        {'name': 'Room 305', 'floor': '3rd Floor'},
+        {'name': 'Room 305', 'floor': '3rd Floor'},
+        {'name': 'Room 306', 'floor': '3rd Floor'},
+        {'name': 'Room 307', 'floor': '3rd Floor'},
+        {'name': 'Room 308', 'floor': '3rd Floor'},
+        {'name': 'Room 309', 'floor': '3rd Floor'},
+        {'name': 'Room 310', 'floor': '3nd Floor'},
+        
+        // Add more college building rooms as needed
+      ]);
+    } else if (buildingName.contains('Senior')) {
+      // Senior High Building Rooms - Add your custom rooms here
+      rooms.addAll([
+        {'name': 'Room 101', 'floor': '1st Floor'},
+        {'name': 'Room 102', 'floor': '1st Floor'},
+        {'name': 'Science Lab 111', 'floor': '1st Floor'},
+        // Add more senior high rooms as needed
+      ]);
+    } else if (buildingName.contains('Junior')) {
+      // Junior High Building Rooms - Add your custom rooms here
+      rooms.addAll([
+        {'name': 'Room 101', 'floor': '1st Floor'},
+        {'name': 'Room 102', 'floor': '1st Floor'},
+        {'name': 'Activity Center 112', 'floor': '1st Floor'},
+        // Add more junior high rooms as needed
+      ]);
+    } else if (buildingName.contains('Academic')) {
+      // New Academic Building Rooms - Add your custom rooms here
+      rooms.addAll([
+        {'name': 'Room 101', 'floor': '1st Floor'},
+        {'name': 'Room 102', 'floor': '1st Floor'},
+        {'name': 'Conference Hall', 'floor': '7th Floor'},
+        // Add more academic building rooms as needed
+      ]);
+    } else if (buildingName.contains('Elementary')) {
+      // Elementary Building Rooms - Add your custom rooms here
+      rooms.addAll([
+        {'name': 'Room 101', 'floor': '1st Floor'},
+        {'name': 'Room 102', 'floor': '1st Floor'},
+        {'name': 'Library 110', 'floor': '1st Floor'},
+        // Add more elementary rooms as needed
+      ]);
+    } else {
+      // Default empty list for any other buildings
+      // Add custom rooms for any new buildings here
     }
     
     return rooms;
