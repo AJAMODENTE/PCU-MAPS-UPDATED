@@ -84,6 +84,11 @@ class _CampusMapState extends State<CampusMap> {
   final List<String> _allTags = [];
   String? _selectedTag;
 
+  // Add a variable to track map rotation angle
+  double _mapRotationAngle = 0.0;
+  // Add a flag to track if rotation is enabled
+  bool _rotationEnabled = false;
+
   @override
   void initState() {
     super.initState();
@@ -468,84 +473,114 @@ class _CampusMapState extends State<CampusMap> {
     });
   }
 
-  void _initializeCompass() {
+void _initializeCompass() {
+  try {
+    _compassSubscription = FlutterCompass.events?.listen((event) {
+      // Check if the widget is still mounted before calling setState
+      if (mounted) {
+        setState(() {
+          _currentHeading = event.heading;
+          
+          // Apply rotation directly when navigation is active and rotation is enabled
+          if (_isNavigating && _rotationEnabled && _currentHeading != null) {
+            _rotateMapToHeading();
+          }
+        });
+      }
+    }, onError: (e) {
+      debugPrint('Compass error: $e');
+    });
+  } catch (e) {
+    debugPrint('Error initializing compass: $e');
+  }
+}
+
+// New method to safely rotate the map based on compass heading
+void _rotateMapToHeading() {
+  if (_currentHeading == null) return;
+  
+  try {
+    // Use moveAndRotate to update rotation without clipping
+    // This keeps the same center and zoom but updates rotation
+    _mapController.moveAndRotate(
+      _mapController.camera.center, 
+      _mapController.camera.zoom, 
+      -_currentHeading! // Negate for proper orientation
+    );
+  } catch (e) {
+    debugPrint('Error rotating map: $e');
+    
+    // Fallback for older flutter_map versions
     try {
-      _compassSubscription = FlutterCompass.events?.listen((event) {
-        // Check if the widget is still mounted before calling setState
-        if (mounted) {
-          setState(() {
-            _currentHeading = event.heading;
-          });
-        }
-      }, onError: (e) {
-        debugPrint('Compass error: $e');
-      });
-    } catch (e) {
-      debugPrint('Error initializing compass: $e');
+      _mapController.rotate(-_currentHeading!);
+    } catch (e2) {
+      debugPrint('Rotation not supported: $e2');
     }
   }
+}
 
-  // Enhanced walking path generation that uses OSRM for accurate road-following routes
-  void _getWalkingPathTo(LatLng destination) {
-    if (_currentUserLocation == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Current location not available')),
-      );
-      return;
-    }
+// Enhanced walking path generation that uses OSRM for accurate road-following routes
+void _getWalkingPathTo(LatLng destination) {
+  if (_currentUserLocation == null) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Current location not available')),
+    );
+    return;
+  }
+  
+  // Clear any previous navigation session
+  setState(() {
+    _walkingPath.clear();
+    _routePoints.clear();
+    _remainingRoutePoints.clear();
+    _originalRoutePoints.clear();
+    _destinationPoint = destination;
+    _initialNavigationCentering = false; 
+    _rotationEnabled = true; // Enable rotation by default when navigation starts
     
-    // Clear any previous navigation session
-    setState(() {
-      _walkingPath.clear();
-      _routePoints.clear();
-      _remainingRoutePoints.clear();
-      _originalRoutePoints.clear();
-      _destinationPoint = destination;
-      _initialNavigationCentering = false; // We'll keep this flag but not use it for centering
-      
-      // Show loading indicator while fetching the route
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Calculating walking route...'))
-      );
-      
-      // Call the OSRM API for accurate road-following routes
-      _fetchOsrmRoute(_currentUserLocation!, destination)
-        .then((routePoints) {
-          setState(() {
-            if (routePoints.isEmpty) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Could not find a walking route'))
-              );
-              return;
-            }
-            
-            _routePoints = routePoints;
-            _originalRoutePoints = List.from(routePoints);
-            _remainingRoutePoints = List.from(routePoints);
-            _isNavigating = true;
-            
-            // Do NOT enable follow mode during navigation as we don't want auto-centering
-            _followUser = false;
-            
-            // Notify user that navigation has started
+    // Show loading indicator while fetching the route
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Calculating walking route...'))
+    );
+    
+    // Call the OSRM API for accurate road-following routes
+    _fetchOsrmRoute(_currentUserLocation!, destination)
+      .then((routePoints) {
+        setState(() {
+          if (routePoints.isEmpty) {
             ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Navigation started! Follow the blue path.'))
+              const SnackBar(content: Text('Could not find a walking route'))
             );
-          });
-        })
-        .catchError((error) {
-          debugPrint('Error fetching OSRM route: $error');
-          // Use createBetterSimulatedPath instead of _createSimpleWalkingPath
-          final fallbackRoute = _createBetterSimulatedPath(_currentUserLocation!, destination);
-          setState(() {
-            _routePoints = fallbackRoute;
-          });
+            return;
+          }
+          
+          _routePoints = routePoints;
+          _originalRoutePoints = List.from(routePoints);
+          _remainingRoutePoints = List.from(routePoints);
+          _isNavigating = true;
+          
+          // Do NOT enable follow mode during navigation as we don't want auto-centering
+          _followUser = false;
+          
+          // Notify user that navigation has started
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Using simplified route due to routing service error'))
+            const SnackBar(content: Text('Navigation started! Follow the blue path.'))
           );
         });
-    });
-  }
+      })
+      .catchError((error) {
+        debugPrint('Error fetching OSRM route: $error');
+        // Use createBetterSimulatedPath instead of _createSimpleWalkingPath
+        final fallbackRoute = _createBetterSimulatedPath(_currentUserLocation!, destination);
+        setState(() {
+          _routePoints = fallbackRoute;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Using simplified route due to routing service error'))
+        );
+      });
+  });
+}
   
   // Call to the OSRM API to get real walking paths that follow roads
   Future<List<LatLng>> _fetchOsrmRoute(LatLng start, LatLng end) async {
@@ -733,6 +768,7 @@ class _CampusMapState extends State<CampusMap> {
       _destinationPoint = null;
       _followUser = false; // Disable follow mode when navigation stops
       _initialNavigationCentering = false; // Reset the flag for future navigations
+      _rotationEnabled = false; // Disable rotation when navigation stops
     });
   }
 
@@ -820,6 +856,12 @@ class _CampusMapState extends State<CampusMap> {
 
   @override
   Widget build(BuildContext context) {
+    // Calculate rotation angle for the map if compass heading is available
+    // and rotation is enabled during navigation
+    final double rotationAngle = (_isNavigating && _rotationEnabled && _currentHeading != null)
+        ? -_currentHeading! * (pi / 180)
+        : 0.0;
+        
     return Scaffold(
       appBar: AppBar(
         backgroundColor: Colors.white,
@@ -920,19 +962,15 @@ class _CampusMapState extends State<CampusMap> {
         children: [
           // Make map take up the entire body area
           Positioned.fill(
+            // Remove the Transform.rotate wrapper that was causing clipping
             child: FlutterMap(
               mapController: _mapController,
               options: MapOptions(
                 initialCenter: _campusCenter,
                 initialZoom: _currentZoom,
-                // Set a higher min zoom to prevent zooming out too much
-                minZoom: 17.0, // This will limit how far users can zoom out
-                maxZoom: 20.0, // Allow detailed view
-                // Remove the unsupported bounds parameters
-                // bounds: _campusBounds,
-                // boundsOptions: const FitBoundsOptions(
-                //   padding: EdgeInsets.all(0), // No padding to make it exact
-                // ),
+                minZoom: 17.0,
+                maxZoom: 20.0,
+                // We'll handle rotation via the controller directly
                 onPositionChanged: (position, hasGesture) {
                   // Only enforce bounds if user is manually moving the map
                   if (hasGesture) {
@@ -996,16 +1034,12 @@ class _CampusMapState extends State<CampusMap> {
                     ),
                   );
                 },
-                interactionOptions: const InteractionOptions(
-                  flags: InteractiveFlag.all,
-                ),
               ),
               children: [
                 TileLayer(
                   urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                   userAgentPackageName: 'com.example.app',
                 ),
-                
                 if (_routePoints.isNotEmpty)
                   PolylineLayer(
                     polylines: [
@@ -1016,7 +1050,7 @@ class _CampusMapState extends State<CampusMap> {
                       ),
                     ],
                   ),
-                  
+                
                 if (_routePoints.isNotEmpty && _destinationPoint != null)
                   MarkerLayer(
                     markers: [
@@ -1032,7 +1066,7 @@ class _CampusMapState extends State<CampusMap> {
                       ),
                     ],
                   ),
-                
+              
                 if (_currentUserLocation != null)
                   MarkerLayer(
                     markers: [
@@ -1045,22 +1079,22 @@ class _CampusMapState extends State<CampusMap> {
                             border: Border.all(color: Colors.white, width: 2),
                           ),
                           child: _currentHeading != null
-                              ? Transform.rotate(
-                                  angle: (_currentHeading! * (pi / 180)),
-                                  child: const Icon(
-                                    Icons.navigation,
-                                    color: Colors.white,
-                                    size: 20,
-                                  ),
-                                )
-                              : const Icon(
-                                  Icons.my_location,
+                            ? Transform.rotate(
+                                angle: (_currentHeading! * (pi / 180)),
+                                child: const Icon(
+                                  Icons.navigation,
                                   color: Colors.white,
                                   size: 20,
                                 ),
+                              )
+                            : const Icon(
+                                Icons.my_location,
+                                color: Colors.white,
+                                size: 20,
+                              ),
+                          width: 30,
+                          height: 30,
                         ),
-                        width: 30,
-                        height: 30,
                       ),
                     ],
                   ),
@@ -1131,9 +1165,7 @@ class _CampusMapState extends State<CampusMap> {
                           // The error happens because we're looking for 'latitude' but our POIs use 'lat'
                           final double lat = result['lat'] as double;
                           final double lng = result['lng'] as double;
-                          
                           final location = LatLng(lat, lng);
-                          
                           setState(() {
                             _destinationPoint = location;
                             _selectedLocationName = result['name'];
@@ -1158,10 +1190,10 @@ class _CampusMapState extends State<CampusMap> {
                           // Then center the map on the user's location if available
                           if (_currentUserLocation != null) {
                             _mapController.move(_currentUserLocation!, 18.0);
-                            
-                            // Short delay before starting navigation
-                            await Future.delayed(const Duration(milliseconds: 500));
                           }
+                          
+                          // Short delay before starting navigation
+                          await Future.delayed(const Duration(milliseconds: 500));
                           
                           // Start navigation
                           _getWalkingPathTo(location);
@@ -1192,12 +1224,13 @@ class _CampusMapState extends State<CampusMap> {
                 ),
               ),
             ),
+          
         ],
       ),
       floatingActionButton: Column(
         mainAxisAlignment: MainAxisAlignment.end,
         children: [
-          // Cancel navigation button (only when navigating)
+          // Cancel navigation button - now first (at the top)
           if (_isNavigating)
             FloatingActionButton(
               onPressed: _stopNavigation,
@@ -1206,7 +1239,44 @@ class _CampusMapState extends State<CampusMap> {
               tooltip: 'Cancel navigation',
               child: const Icon(Icons.close),
             ),
+            
+          if (_isNavigating) const SizedBox(height: 10),
           
+          // Compass rotation toggle button - now second and with updated colors
+          if (_isNavigating)
+            FloatingActionButton(
+              onPressed: () {
+                setState(() {
+                  _rotationEnabled = !_rotationEnabled;
+                  
+                  // If disabling rotation, reset the map orientation
+                  if (!_rotationEnabled) {
+                    try {
+                      _mapController.moveAndRotate(
+                        _mapController.camera.center,
+                        _mapController.camera.zoom,
+                        0.0 // Reset to north
+                      );
+                    } catch (e) {
+                      try {
+                        _mapController.rotate(0.0);
+                      } catch (e2) {
+                        debugPrint('Failed to reset rotation: $e2');
+                      }
+                    }
+                  } else if (_currentHeading != null) {
+                    // If enabling rotation and we have a heading, apply it immediately
+                    _rotateMapToHeading();
+                  }
+                });
+              },
+              heroTag: 'toggleRotation',
+              backgroundColor: Colors.blue, // Always blue (not conditional on _rotationEnabled)
+              foregroundColor: Colors.white, // Set the icon color to white
+              tooltip: _rotationEnabled ? 'Disable compass rotation' : 'Enable compass rotation',
+              child: Icon(_rotationEnabled ? Icons.compass_calibration : Icons.explore),
+            ),
+            
           const SizedBox(height: 10),
           
           // My location button
@@ -1215,7 +1285,6 @@ class _CampusMapState extends State<CampusMap> {
               // Go to user's location if available
               if (_currentUserLocation != null) {
                 _mapController.move(_currentUserLocation!, _currentZoom);
-                
                 // Show a brief success message
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
@@ -1223,10 +1292,9 @@ class _CampusMapState extends State<CampusMap> {
                     duration: Duration(seconds: 1),
                   )
                 );
-              } else {
+              } else { 
                 // If user location is not available, request it again
                 _getCurrentLocation();
-                
                 // Show a message to the user
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(content: Text('Getting your current location...'))
@@ -1234,11 +1302,12 @@ class _CampusMapState extends State<CampusMap> {
               }
             },
             heroTag: 'center',
-            tooltip: 'Go to my location',
             backgroundColor: Colors.blue,
             foregroundColor: Colors.white,
+            tooltip: 'Go to my location',
             child: const Icon(Icons.my_location),
           ),
+          
           const SizedBox(height: 10),
           FloatingActionButton(
             onPressed: () {
@@ -1250,8 +1319,10 @@ class _CampusMapState extends State<CampusMap> {
             heroTag: 'zoomIn',
             backgroundColor: Colors.blue, // Change background color to blue
             foregroundColor: Colors.white, // Change icon color to white
+            tooltip: 'Zoom In',
             child: const Icon(Icons.add),
           ),
+          
           const SizedBox(height: 10),
           FloatingActionButton(
             onPressed: () {
@@ -1263,6 +1334,7 @@ class _CampusMapState extends State<CampusMap> {
             heroTag: 'zoomOut',
             backgroundColor: Colors.blue, // Change background color to blue
             foregroundColor: Colors.white, // Change icon color to white
+            tooltip: 'Zoom Out',
             child: const Icon(Icons.remove),
           ),
         ],
@@ -1274,12 +1346,9 @@ class _CampusMapState extends State<CampusMap> {
   double _calculateFitZoom(BuildContext context) {
     final Size size = MediaQuery.of(context).size;
     final double aspectRatio = size.width / size.height;
-    
-    // Calculate appropriate zoom based on the bounds and screen size
-    // This is a simplified approach - you might need to fine-tune this
     final double latZoom = log(360 / _mapWidth) / log(2);
     final double lngZoom = log(360 / _mapHeight) / log(2);
-    
+    // This is a simplified approach - you might need to fine-tune this
     return min(latZoom, lngZoom);
   }
 }
