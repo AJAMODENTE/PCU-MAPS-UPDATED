@@ -5,14 +5,14 @@ const double campusCenterLng = 120.9591441;
 final List<Map<String, dynamic>> campusPOIs = [
   {
     'name': 'New Academic Building',
-    'description': 'Rooms ng mga pogi.',
+    'description': 'Contains modern classrooms and faculty offices.',
     'lat': 14.2930656,
     'lng': 120.9595799,
     'category': 'Building',
   },
   {
     'name': 'Junior Highschool Building',
-    'description': 'Rooms ng mga atabs.',
+    'description': 'Dedicated to junior highschool students and activities.',
     'lat': 14.2919928, 
     'lng': 120.9600735,
     'category': 'Building',
@@ -26,14 +26,14 @@ final List<Map<String, dynamic>> campusPOIs = [
   },
   {
     'name': 'Shed',
-    'description': 'Roofed area',
+    'description': 'Waiting area for students',
     'lat': 14.2916146, 
     'lng': 120.9587853,
     'category': 'Shed', 
   },
   {
     'name': 'Senior Highschool Building',
-    'description': 'shs',
+    'description': 'Houses classrooms and laboratories for senior high students.',
     'lat': 14.2918394, 
     'lng': 120.9600775,
     'category': 'Building', 
@@ -67,7 +67,7 @@ final List<Map<String, dynamic>> campusPOIs = [
   },
   {
     'name': 'Cafeteria',
-    'description': 'Near college building',
+    'description': 'Near college building; roofed building.',
     'lat': 14.2891629, 
     'lng': 120.9631768,
     'category': 'Food', 
@@ -81,7 +81,7 @@ final List<Map<String, dynamic>> campusPOIs = [
   },
   {
     'name': 'College Building',
-    'description': 'Building of college',
+    'description': 'Main building for college courses and administration.',
     'lat': 14.2890362, 
     'lng': 120.9632573,
     'category': 'Building', 
@@ -116,7 +116,7 @@ final List<Map<String, dynamic>> campusPOIs = [
   },
   {
     'name': 'Elementary School Building',
-    'description': 'Building of elementary',
+    'description': 'Building for elementary school students.',
     'lat': 14.2907003, 
     'lng': 120.9602237,
     'category': 'Building', 
