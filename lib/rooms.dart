@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:panorama_viewer/panorama_viewer.dart';
 import 'dart:async'; // Import for Timer
 import 'package:flutter/services.dart'; // For TextInputFormatter
+import 'dart:math'; // Import for pi constant
 
 class RoomsPage extends StatefulWidget {
   const RoomsPage({super.key});
@@ -137,179 +138,183 @@ class _RoomsPageState extends State<RoomsPage> {
     return input;
   }
   
-  // Updated to include enhanced sanitization and throttling
+  // Updated search method with improved matching and result handling
   void _performSearch(String query) {
     // Cancel any previous timer
     _searchDebounceTimer?.cancel();
     
-    // Validate input first - if invalid, don't process further
-    if (query.length > _maxSearchLength || !_allowedCharsRegExp.hasMatch(query)) {
-      setState(() {
-        // Clear results if input is invalid
-        _searchQuery = '';
-        _isSearchingRooms = false;
-        _searchResults = [];
-      });
-      return;
-    }
-    
     // Set a new timer to delay the search
     _searchDebounceTimer = Timer(Duration(milliseconds: _searchDebounceTime), () {
       // Apply enhanced sanitization to the input
-      final sanitizedQuery = _sanitizeSearchInput(query);
+      final sanitizedQuery = _sanitizeSearchInput(query).trim();
       
-      if (sanitizedQuery != _searchQuery) {
-        setState(() {
-          _searchQuery = sanitizedQuery;
-          
-          if (_searchQuery.isEmpty) {
-            _isSearchingRooms = false;
-            _searchResults = [];
-            return;
-          }
-          
-          // First try to match building names
-          final filteredBuildings = _buildings.where((building) {
-            final name = building['name'].toString().toLowerCase();
-            final description = building['description'].toString().toLowerCase();
-            final searchQuery = _searchQuery.toLowerCase();
-            
-            return name.contains(searchQuery) || description.contains(searchQuery);
-          }).toList();
-          
-          // If we find matching buildings, show them
-          if (filteredBuildings.isNotEmpty) {
-            _isSearchingRooms = false;
-            _searchResults = [];
-            return;
-          }
-          
-          // Otherwise, search for rooms across all buildings
-          _isSearchingRooms = true;
+      setState(() {
+        _searchQuery = sanitizedQuery;
+        
+        if (_searchQuery.isEmpty) {
+          _isSearchingRooms = false;
           _searchResults = [];
-          
-          // Search in each building for matching rooms
-          for (final building in _buildings) {
-            final rooms = _generateRoomsForBuilding(building);
-            
-            final matchingRooms = rooms.where((room) {
-              final roomName = room['name'].toString().toLowerCase();
-              final floor = room['floor'].toString().toLowerCase();
-              final searchQuery = _searchQuery.toLowerCase();
-              
-              return roomName.contains(searchQuery) || floor.contains(searchQuery);
-            }).toList();
-            
-            // Add building information to each matching room
-            for (final room in matchingRooms) {
-              room['building'] = building;
-            }
-            
-            _searchResults.addAll(matchingRooms);
-          }
-        });
-      }
-    });
-  }
-  
-  // Generate rooms for a specific building
-  List<Map<String, dynamic>> _generateRoomsForBuilding(Map<String, dynamic> building) {
-    final List<Map<String, dynamic>> rooms = [];
-    final buildingName = building['name'];
-    final numFloors = building['floors'];
-    
-    // Generate classrooms for each floor
-    for (int floor = 1; floor <= numFloors; floor++) {
-      // Regular classrooms
-      for (int roomNum = 1; roomNum <= 5; roomNum++) {
-        rooms.add({
-          'name': 'Room ${floor}0$roomNum',
-          'floor': '${_getOrdinal(floor)} Floor',
-        });
-      }
-      
-      // Add special rooms based on building type
-      if (buildingName.contains('College')) {
-        if (floor == 1) {
-          rooms.add({
-            'name': 'Faculty Room ${floor}10',
-            'floor': '${_getOrdinal(floor)} Floor',
-          });
+          return;
         }
-        if (floor == 2) {
-          rooms.add({
-            'name': 'Computer Lab ${floor}11',
-            'floor': '${_getOrdinal(floor)} Floor',
-          });
-        }
-      } else if (buildingName.contains('Senior')) {
-        if (floor == 1) {
-          rooms.add({
-            'name': 'Science Lab ${floor}11',
-            'floor': '${_getOrdinal(floor)} Floor',
-          });
-        }
-      } else if (buildingName.contains('Junior')) {
-        if (floor == 1) {
-          rooms.add({
-            'name': 'Activity Center ${floor}12',
-            'floor': '${_getOrdinal(floor)} Floor',
-          });
-        }
-      } else if (buildingName.contains('Academic')) {
-        if (floor == 1) {
-          rooms.add({
-            'name': 'Conference Hall ${floor}15',
-            'floor': '${_getOrdinal(floor)} Floor',
-          });
-        }
-      }
-    }
-    
-    return rooms;
-  }
-  
-  // Helper function to get ordinal suffix (1st, 2nd, 3rd, etc.)
-  String _getOrdinal(int number) {
-    if (number == 1) return '1st';
-    if (number == 2) return '2nd';
-    if (number == 3) return '3rd';
-    return '${number}th';
-  }
-  
-  @override
-  void initState() {
-    super.initState();
-    // Initialize search controller
-    _searchController.addListener(() {
-      if (_searchController.text != _searchQuery) {
-        _performSearch(_searchController.text);
-      }
-    });
-  }
-  
-  @override
-  void dispose() {
-    // Cancel any pending search timer when widget is disposed
-    _searchDebounceTimer?.cancel();
-    // Dispose of the search controller
-    _searchController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final List<Map<String, dynamic>> buildingsToShow = 
-        _isSearchingRooms || _searchResults.isNotEmpty ? [] : 
-        _searchQuery.isEmpty ? _buildings :
-        _buildings.where((building) {
+        
+        final searchQuery = _searchQuery.toLowerCase();
+        // Remove spaces for more flexible matching
+        final compactSearchQuery = searchQuery.replaceAll(' ', '');
+        
+        // First try to match building names
+        final filteredBuildings = _buildings.where((building) {
           final name = building['name'].toString().toLowerCase();
           final description = building['description'].toString().toLowerCase();
-          final searchQuery = _searchQuery.toLowerCase();
           
           return name.contains(searchQuery) || description.contains(searchQuery);
         }).toList();
         
+        // Next, search for rooms across all buildings
+        List<Map<String, dynamic>> matchingRooms = [];
+        
+        // Search in each building for matching rooms
+        for (final building in _buildings) {
+          final rooms = _generateRoomsForBuilding(building);
+          
+          final buildingMatchingRooms = rooms.where((room) {
+            // Check room name
+            final roomName = room['name'].toString().toLowerCase();
+            final roomNameNoSpace = roomName.replaceAll(' ', '');
+            
+            // Check floor
+            final floor = room['floor'].toString().toLowerCase();
+            
+            // Extract room number to check exact matches
+            final roomNumberMatch = RegExp(r'(\d+)').firstMatch(roomName);
+            final roomNumber = roomNumberMatch != null ? roomNumberMatch.group(1) : null;
+            
+            // Check search terms if available
+            final List<String>? searchTerms = room['searchTerms'] != null 
+                ? (room['searchTerms'] as List<dynamic>).map((e) => e.toString().toLowerCase()).toList()
+                : null;
+            
+            // For number-only searches like "310", prioritize exact matches
+            if (searchQuery == roomNumber) {
+              return true;
+            }
+                
+            // Return true if any of the patterns match
+            return roomName.contains(searchQuery) ||
+                   roomNameNoSpace.contains(compactSearchQuery) ||
+                   floor.contains(searchQuery) ||
+                   (searchTerms != null && 
+                       searchTerms.any((term) => term.contains(compactSearchQuery) || 
+                                                  compactSearchQuery.contains(term)));
+          }).toList();
+          
+          // Add building information to each matching room
+          for (final room in buildingMatchingRooms) {
+            room['building'] = building;
+          }
+          
+          matchingRooms.addAll(buildingMatchingRooms);
+        }
+        
+        // If we have matching rooms, show them (even if we have matching buildings too)
+        if (matchingRooms.isNotEmpty) {
+          _isSearchingRooms = true;
+          _searchResults = matchingRooms;
+          return;
+        }
+        
+        // If we have matching buildings but no matching rooms, show the buildings
+        if (filteredBuildings.isNotEmpty) {
+          _isSearchingRooms = false;
+          _searchResults = filteredBuildings;
+          return;
+        }
+        
+        // If no matches at all, show empty results
+        _isSearchingRooms = true; // Set to rooms search mode to show "No matching rooms"
+        _searchResults = [];
+      });
+    });
+  }
+
+  // Generate rooms for a specific building in the search functionality
+  List<Map<String, dynamic>> _generateRoomsForBuilding(Map<String, dynamic> building) {
+    final List<Map<String, dynamic>> rooms = [];
+    final buildingName = building['name'];
+    
+    // Define rooms for each building here
+    if (buildingName.contains('College')) {
+      // College Building Rooms
+      rooms.addAll([
+        {'name': 'Room 301', 'floor': '3rd Floor', 'searchTerms': ['301', 'room301', 'room 301']},
+        {'name': 'Room 302', 'floor': '3rd Floor', 'searchTerms': ['302', 'room302', 'room 302']},
+        {'name': 'Room 303', 'floor': '3rd Floor', 'searchTerms': ['303', 'room303', 'room 303']},
+        {'name': 'Room 304', 'floor': '3rd Floor', 'searchTerms': ['304', 'room304', 'room 304']},
+        {'name': 'Room 305', 'floor': '3rd Floor', 'searchTerms': ['305', 'room305', 'room 305']},
+        {'name': 'Room 306', 'floor': '3rd Floor', 'searchTerms': ['306', 'room306', 'room 306']},
+        {'name': 'Room 307', 'floor': '3rd Floor', 'searchTerms': ['307', 'room307', 'room 307']},
+        {'name': 'Room 308', 'floor': '3rd Floor', 'searchTerms': ['308', 'room308', 'room 308']},
+        {'name': 'Room 309', 'floor': '3rd Floor', 'searchTerms': ['309', 'room309', 'room 309']},
+        {'name': 'Room 310', 'floor': '3rd Floor', 'searchTerms': ['310', 'room310', 'room 310']},
+      ]);
+    } else if (buildingName.contains('Senior')) {
+      // Senior High Building Rooms
+      rooms.addAll([
+        {'name': 'Room 101', 'floor': '1st Floor', 'searchTerms': ['101', 'room101', 'room 101']},
+        {'name': 'Room 102', 'floor': '1st Floor', 'searchTerms': ['102', 'room102', 'room 102']},
+        {'name': 'Science Lab 111', 'floor': '1st Floor', 'searchTerms': ['111', 'lab111', 'science111', 'science lab', 'lab']},
+      ]);
+    } else if (buildingName.contains('Junior')) {
+      // Junior High Building Rooms
+      rooms.addAll([
+        {'name': 'Room 101', 'floor': '1st Floor', 'searchTerms': ['101', 'room101', 'room 101']},
+        {'name': 'Room 102', 'floor': '1st Floor', 'searchTerms': ['102', 'room102', 'room 102']},
+        {'name': 'Activity Center 112', 'floor': '1st Floor', 'searchTerms': ['112', 'activity', 'center', 'activity112']},
+      ]);
+    } else if (buildingName.contains('Academic')) {
+      // Academic Building Rooms
+      rooms.addAll([
+        {'name': 'Room 101', 'floor': '1st Floor', 'searchTerms': ['101', 'room101', 'room 101']},
+        {'name': 'Room 102', 'floor': '1st Floor', 'searchTerms': ['102', 'room102', 'room 102']},
+        {'name': 'Conference Hall', 'floor': '7th Floor', 'searchTerms': ['conference', 'hall', 'meeting']},
+      ]);
+    } else if (buildingName.contains('Elementary')) {
+      // Elementary Building Rooms
+      rooms.addAll([
+        {'name': 'Room 101', 'floor': '1st Floor', 'searchTerms': ['101', 'room101', 'room 101']},
+        {'name': 'Room 102', 'floor': '1st Floor', 'searchTerms': ['102', 'room102', 'room 102']},
+        {'name': 'Library 110', 'floor': '1st Floor', 'searchTerms': ['110', 'library', 'library110']},
+      ]);
+    }
+    
+    return rooms;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    
+    // Add search controller listener to properly trigger search
+    _searchController.addListener(() {
+      _performSearch(_searchController.text);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Fix the buildings display logic to show search results correctly
+    List<Map<String, dynamic>> buildingsToShow = [];
+    
+    if (_isSearchingRooms) {
+      // When searching rooms, don't show buildings
+      buildingsToShow = [];
+    } else if (_searchQuery.isEmpty) {
+      // When not searching, show all buildings
+      buildingsToShow = _buildings;
+    } else {
+      // When searching buildings, show filtered results
+      buildingsToShow = _searchResults;
+    }
+    
     return Scaffold(
       appBar: AppBar(
         title: const Text('Buildings & Rooms'),
@@ -535,55 +540,45 @@ class BuildingRoomsPage extends StatelessWidget {
     if (buildingName.contains('College')) {
       // College Building Rooms - Add your custom rooms here
       rooms.addAll([
-        {'name': 'Room 301', 'floor': '3rd Floor'},
-        {'name': 'Room 302', 'floor': '3rd Floor'},
-        {'name': 'Room 303', 'floor': '3rd Floor'},
-        {'name': 'Room 304', 'floor': '3rd Floor'},
-        {'name': 'Room 305', 'floor': '3rd Floor'},
-        {'name': 'Room 305', 'floor': '3rd Floor'},
-        {'name': 'Room 306', 'floor': '3rd Floor'},
-        {'name': 'Room 307', 'floor': '3rd Floor'},
-        {'name': 'Room 308', 'floor': '3rd Floor'},
-        {'name': 'Room 309', 'floor': '3rd Floor'},
-        {'name': 'Room 310', 'floor': '3nd Floor'},
-        
-        // Add more college building rooms as needed
+        {'name': 'Room 301', 'floor': '3rd Floor', 'searchTerms': ['301', 'room301', 'room 301']},
+        {'name': 'Room 302', 'floor': '3rd Floor', 'searchTerms': ['302', 'room302', 'room 302']},
+        {'name': 'Room 303', 'floor': '3rd Floor', 'searchTerms': ['303', 'room303', 'room 303']},
+        {'name': 'Room 304', 'floor': '3rd Floor', 'searchTerms': ['304', 'room304', 'room 304']},
+        {'name': 'Room 305', 'floor': '3rd Floor', 'searchTerms': ['305', 'room305', 'room 305']},
+        {'name': 'Room 306', 'floor': '3rd Floor', 'searchTerms': ['306', 'room306', 'room 306']},
+        {'name': 'Room 307', 'floor': '3rd Floor', 'searchTerms': ['307', 'room307', 'room 307']},
+        {'name': 'Room 308', 'floor': '3rd Floor', 'searchTerms': ['308', 'room308', 'room 308']},
+        {'name': 'Room 309', 'floor': '3rd Floor', 'searchTerms': ['309', 'room309', 'room 309']},
+        {'name': 'Room 310', 'floor': '3rd Floor', 'searchTerms': ['310', 'room310', 'room 310']},
       ]);
     } else if (buildingName.contains('Senior')) {
-      // Senior High Building Rooms - Add your custom rooms here
+      // Senior High Building Rooms with search terms
       rooms.addAll([
-        {'name': 'Room 101', 'floor': '1st Floor'},
-        {'name': 'Room 102', 'floor': '1st Floor'},
-        {'name': 'Science Lab 111', 'floor': '1st Floor'},
-        // Add more senior high rooms as needed
+        {'name': 'Room 101', 'floor': '1st Floor', 'searchTerms': ['101', 'room101', 'room 101']},
+        {'name': 'Room 102', 'floor': '1st Floor', 'searchTerms': ['102', 'room102', 'room 102']},
+        {'name': 'Science Lab 111', 'floor': '1st Floor', 'searchTerms': ['111', 'lab111', 'science111', 'science lab', 'lab']},
       ]);
     } else if (buildingName.contains('Junior')) {
-      // Junior High Building Rooms - Add your custom rooms here
+      // Junior High Building Rooms with search terms
       rooms.addAll([
-        {'name': 'Room 101', 'floor': '1st Floor'},
-        {'name': 'Room 102', 'floor': '1st Floor'},
-        {'name': 'Activity Center 112', 'floor': '1st Floor'},
-        // Add more junior high rooms as needed
+        {'name': 'Room 101', 'floor': '1st Floor', 'searchTerms': ['101', 'room101', 'room 101']},
+        {'name': 'Room 102', 'floor': '1st Floor', 'searchTerms': ['102', 'room102', 'room 102']},
+        {'name': 'Activity Center 112', 'floor': '1st Floor', 'searchTerms': ['112', 'activity', 'center', 'activity112']},
       ]);
     } else if (buildingName.contains('Academic')) {
-      // New Academic Building Rooms - Add your custom rooms here
+      // Academic Building Rooms with search terms
       rooms.addAll([
-        {'name': 'Room 101', 'floor': '1st Floor'},
-        {'name': 'Room 102', 'floor': '1st Floor'},
-        {'name': 'Conference Hall', 'floor': '7th Floor'},
-        // Add more academic building rooms as needed
+        {'name': 'Room 101', 'floor': '1st Floor', 'searchTerms': ['101', 'room101', 'room 101']},
+        {'name': 'Room 102', 'floor': '1st Floor', 'searchTerms': ['102', 'room102', 'room 102']},
+        {'name': 'Conference Hall', 'floor': '7th Floor', 'searchTerms': ['conference', 'hall', 'meeting']},
       ]);
     } else if (buildingName.contains('Elementary')) {
-      // Elementary Building Rooms - Add your custom rooms here
+      // Elementary Building Rooms with search terms
       rooms.addAll([
-        {'name': 'Room 101', 'floor': '1st Floor'},
-        {'name': 'Room 102', 'floor': '1st Floor'},
-        {'name': 'Library 110', 'floor': '1st Floor'},
-        // Add more elementary rooms as needed
+        {'name': 'Room 101', 'floor': '1st Floor', 'searchTerms': ['101', 'room101', 'room 101']},
+        {'name': 'Room 102', 'floor': '1st Floor', 'searchTerms': ['102', 'room102', 'room 102']},
+        {'name': 'Library 110', 'floor': '1st Floor', 'searchTerms': ['110', 'library', 'library110']},
       ]);
-    } else {
-      // Default empty list for any other buildings
-      // Add custom rooms for any new buildings here
     }
     
     return rooms;
@@ -725,11 +720,45 @@ class StreetViewPage extends StatefulWidget {
   State<StreetViewPage> createState() => _StreetViewPageState();
 }
 
+// New PanoramaPin class to store pin information
+class PanoramaPin {
+  final String id;
+  final String label;
+  final IconData icon;
+  final Color color;
+  final double yaw;    // Horizontal angle in radians (-π to π)
+  final double pitch;  // Vertical angle in radians (-π/2 to π/2)
+  final String? description;
+  
+  PanoramaPin({
+    required this.id,
+    required this.label,
+    required this.yaw,
+    required this.pitch,
+    this.icon = Icons.location_on,
+    this.color = Colors.red,
+    this.description,
+  });
+}
+
 class _StreetViewPageState extends State<StreetViewPage> {
   int _currentImageIndex = 1; // Start with image 1
   bool _hasNextImage = true;
   bool _hasPreviousImage = false;
   bool _panoramaExists = true; // Track if the panorama image exists
+  
+  // Current viewing angles
+  double _currentYaw = 0.0;
+  double _currentPitch = 0.0;
+  
+  // Selected pin ID - when a pin is tapped
+  String? _selectedPinId;
+  
+  // Sample pins for this room - in a real app, these would come from a database
+  List<PanoramaPin> _pins = [];
+  
+  // Add debounce timer for possible UI updates
+  Timer? _debounceTimer;
   
   String _getBuildingFolderName() {
     // Convert building name to a folder-friendly format
@@ -816,6 +845,15 @@ class _StreetViewPageState extends State<StreetViewPage> {
   @override
   void initState() {
     super.initState();
+    
+    // Remove incorrect references to search functionality that belongs to RoomsPage
+    // _searchController.addListener(() {
+    //   _performSearch(_searchController.text);
+    // });
+    
+    // Initialize with sample pins
+    _loadPinsForRoom();
+    
     // Check for panorama availability on load
     WidgetsBinding.instance.addPostFrameCallback((_) {
       // Show loading indicator
@@ -827,6 +865,117 @@ class _StreetViewPageState extends State<StreetViewPage> {
       );
       
       _updateNavigationState();
+    });
+  }
+  
+  // Load pins for the current room
+  void _loadPinsForRoom() {
+    // Clear existing pins
+    _pins = [];
+    
+    final roomNumber = _getRoomNumber();
+    final buildingName = widget.building['name'];
+    
+    // Add only a destination pin for Room 310, image 11 (310_11.jpg)
+    if (buildingName.contains('College') && roomNumber == '310' && _currentImageIndex == 11) {
+      _pins.add(
+        PanoramaPin(
+          id: 'doorpin',
+          label: 'ROOM 310', // All caps for more prominence
+          yaw: 0.1, // Position at the exact middle of the door in the panorama
+          pitch: 0.7, // Position pin vertically at door level
+          icon: Icons.location_on,
+          color: Colors.red,
+          description: null,
+        ),
+      );
+    }
+  }
+  
+  // Convert spherical coordinates to 2D position in the view - using real angles
+  Offset _getPositionFromAngles(double yaw, double pitch, Size size) {
+    // For door pins, use a very stable position with extended range
+    if (_pins.isNotEmpty && _pins[0].id == 'doorpin') {
+      double yawDiff = yaw - _currentYaw;
+      
+      // Normalize the yaw difference to be between -π and π
+      while (yawDiff > pi) yawDiff -= 2 * pi;
+      while (yawDiff < -pi) yawDiff += 2 * pi;
+      
+      // Use very minimal sensitivity (0.05) for extremely stable horizontal positioning
+      // This allows the pin to move just enough to follow the door without jumping
+      yawDiff *= 0.05;
+      
+      // Calculate the x position with minimal sensitivity - stays more centered
+      double x = size.width * (0.5 - yawDiff / (2 * pi));
+      
+      // Use even lower pitch sensitivity (0.05) for very stable vertical positioning
+      double pitchDiff = (pitch - _currentPitch) * 0.05;
+      
+      // Calculate y position with minimal sensitivity
+      double y = size.height * (0.5 - pitchDiff / pi);
+      
+      // Adjust vertical position to account for looking up/down
+      // When looking down, we need the pin higher in the view
+      // When looking up, we need the pin lower in the view
+      double lookingAdjustment = -100 * _currentPitch; // Dynamically adjust based on vertical view angle
+      
+      // Add fixed offset plus dynamic adjustment
+      y += 120 + lookingAdjustment;
+      
+      // Ensure pin stays somewhat visible within screen bounds
+      y = y.clamp(80.0, size.height - 60);
+      x = x.clamp(60.0, size.width - 60);
+      
+      return Offset(x, y);
+    }
+    
+    // Original calculation for other pins
+    double yawDiff = yaw - _currentYaw;
+    
+    // Normalize the yaw difference to be between -π and π
+    while (yawDiff > pi) yawDiff -= 2 * pi;
+    while (yawDiff < -pi) yawDiff += 2 * pi;
+    
+    // Calculate the x position based on the yaw difference
+    double x = size.width * (0.5 - yawDiff / (2 * pi));
+    
+    // Adjust for pitch (vertical position)
+    double pitchDiff = pitch - _currentPitch;
+    
+    // Calculate the y position based on the pitch
+    double y = size.height * (0.5 - pitchDiff / pi);
+    
+    return Offset(x, y);
+  }
+  
+  // Check if a pin is visible based on if the location it's attached to is visible
+  bool _isPinVisible(PanoramaPin pin) {
+    // For the door pin, make it visible in almost all view angles
+    if (pin.id == 'doorpin') {
+      double yawDiff = pin.yaw - _currentYaw;
+      
+      // Normalize the yaw difference to be between -π and π
+      while (yawDiff > pi) yawDiff -= 2 * pi;
+      while (yawDiff < -pi) yawDiff += 2 * pi;
+      
+      // Nearly always visible - expanded to almost entire horizontal field (330° or 11π/6)
+      // And fully expanded vertical field (π full range) - shows in virtually all views
+      return yawDiff.abs() < (11*pi/6) && ((pin.pitch - _currentPitch).abs() < pi);
+    }
+    
+    // Original check for other pins
+    double yawDiff = pin.yaw - _currentYaw;
+    while (yawDiff > pi) yawDiff -= 2 * pi;
+    while (yawDiff < -pi) yawDiff += 2 * pi;
+    return (yawDiff.abs() < 1.5) && ((pin.pitch - _currentPitch).abs() < 0.9);
+  }
+  
+  // Handle viewing angle changes
+  void _onViewChanged(double yaw, double pitch, double fov) {
+    setState(() {
+      _currentYaw = yaw;
+      _currentPitch = pitch;
     });
   }
 
@@ -845,6 +994,8 @@ class _StreetViewPageState extends State<StreetViewPage> {
       
       // Update navigation state for the new image
       _updateNavigationState();
+      // Also update pins for the new image
+      _loadPinsForRoom();
     }
   }
   
@@ -864,6 +1015,8 @@ class _StreetViewPageState extends State<StreetViewPage> {
       
       // Check if the image actually exists
       _updateNavigationState();
+      // Also update pins for the new image
+      _loadPinsForRoom();
     }
   }
 
@@ -883,6 +1036,8 @@ class _StreetViewPageState extends State<StreetViewPage> {
           if (_panoramaExists)
             PanoramaViewer(
               animSpeed: 0.0,
+              // Remove sensorControl property as it's causing issues
+              onViewChanged: _onViewChanged,
               child: Image.asset(
                 panoramaPath,
                 errorBuilder: (context, error, stackTrace) {
@@ -902,6 +1057,76 @@ class _StreetViewPageState extends State<StreetViewPage> {
           else
             // Show error state if we know panorama doesn't exist
             _buildImageErrorWidget(),
+          
+          // Pin overlay layer
+          if (_panoramaExists)
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final size = Size(constraints.maxWidth, constraints.maxHeight);
+                
+                return Stack(
+                  children: [
+                    // Loop through all pins
+                    for (final pin in _pins)
+                      if (_isPinVisible(pin))
+                        Positioned(
+                          left: _getPositionFromAngles(pin.yaw, pin.pitch, size).dx - 35, // Wider offset for bigger pin
+                          top: _getPositionFromAngles(pin.yaw, pin.pitch, size).dy - 80, // Higher offset for bigger pin
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              // Always show the label for doorpin with larger text
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                                margin: const EdgeInsets.only(bottom: 10),
+                                decoration: BoxDecoration(
+                                  color: Colors.black87,
+                                  borderRadius: BorderRadius.circular(10),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black26,
+                                      blurRadius: 8,
+                                      offset: const Offset(0, 2),
+                                    ),
+                                  ],
+                                ),
+                                child: Text(
+                                  'ROOM 310', // All caps and larger text
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 22, // Increased text size
+                                  ),
+                                ),
+                              ),
+                              
+                              // Pin icon (make even larger)
+                              Container(
+                                padding: const EdgeInsets.all(10), // Larger padding
+                                decoration: BoxDecoration(
+                                  color: pin.color,
+                                  shape: BoxShape.circle,
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black54,
+                                      blurRadius: 6,
+                                      offset: const Offset(0, 3),
+                                    ),
+                                  ],
+                                ),
+                                child: Icon(
+                                  Icons.location_on, // Always use location icon
+                                  color: Colors.white,
+                                  size: 45, // Increased icon size
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                  ],
+                );
+              },
+            ),
           
           // Navigation buttons - Positioned just above the room info panel
           Positioned(
@@ -1101,5 +1326,12 @@ class _StreetViewPageState extends State<StreetViewPage> {
         ),
       ),
     );
+  }
+  
+  @override
+  void dispose() {
+    // Only dispose our own timer
+    _debounceTimer?.cancel();
+    super.dispose();
   }
 }
