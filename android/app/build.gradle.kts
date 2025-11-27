@@ -9,26 +9,30 @@ plugins {
 }
 
 android {
+    // Namespace must match your Kotlin package and MainActivity location
     namespace = "com.example.testthree"
-    compileSdk = flutter.compileSdkVersion
-    ndkVersion = "27.0.12077973"
+    // maplibre_gl requires compileSdk 36+
+    compileSdk = 36
+    ndkVersion = "28.1.13356709"
 
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_11
-        targetCompatibility = JavaVersion.VERSION_11
+        // Align with AGP 8.x requirements and Flutter's JDK (17)
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
     }
 
     kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_11.toString()
+        // Keep app at JVM 17; transitive plugins (e.g., maplibre_gl) may use JVM 21 independently
+        jvmTarget = JavaVersion.VERSION_17.toString()
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
+        // Keep existing applicationId to preserve Firebase config; package/namespace remains "com.example.allinone"
         applicationId = "com.example.testthree"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdk = flutter.minSdkVersion
-        targetSdk = flutter.targetSdkVersion
+        // ARCore requires minSdk 24+
+        val baseMin = flutter.minSdkVersion
+        minSdk = if (baseMin < 24) 24 else baseMin
+        targetSdk = 36
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
@@ -44,4 +48,24 @@ android {
 
 flutter {
     source = "../.."
+}
+
+configurations.all {
+    resolutionStrategy {
+        force("com.google.ar:core:1.51.0")
+    }
+}
+
+dependencies {
+    // AR/SceneView and rendering
+    implementation("io.github.sceneview:arsceneview:2.3.1")
+    implementation("io.github.sceneview:sceneview:2.3.1")
+    implementation("com.google.ar:core:1.51.0")
+    // ML Kit for QR assist
+    implementation("com.google.mlkit:barcode-scanning:17.2.0")
+    // UI/support libs
+    implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation("com.google.android.material:material:1.12.0")
+    // WebView asset loader support for Street View module
+    implementation("androidx.webkit:webkit:1.11.0")
 }

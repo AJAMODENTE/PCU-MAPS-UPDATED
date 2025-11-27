@@ -1,0 +1,58 @@
+{
+  "buildings": [
+    {
+      "id": "newAcadBuilding",
+      "display_name": "New Academic Building",
+      "qr_markers": [
+        { "id": "nab1_first_floor_middle", "floor": 1, "label": "NAB • 1F Middle" },
+        { "id": "nab1_second_floor_middle", "floor": 2, "label": "NAB • 2F Middle" },
+        { "id": "nab1_third_floor_middle", "floor": 3, "label": "NAB • 3F Middle" },
+        { "id": "nab1_fourth_floor_middle", "floor": 4, "label": "NAB • 4F Middle" },
+        { "id": "nab1_fifth_floor_middle", "floor": 5, "label": "NAB • 5F Middle" },
+        { "id": "nab1_sixth_floor_middle", "floor": 6, "label": "NAB • 6F Middle" }
+      ]
+    },
+    {
+      "id": "collegeBuilding",
+      "display_name": "College Building",
+      "qr_markers": [
+        { "id": "qr_college_building_first_floor", "floor": 1, "label": "College • 1F" },
+        { "id": "qr_college_building_second_floor", "floor": 2, "label": "College • 2F" },
+        { "id": "qr_college_building_third_floor", "floor": 3, "label": "College • 3F" }
+      ]
+    },
+    {
+      "id": "seniorHigh",
+      "display_name": "Senior High School Building",
+      "qr_markers": [
+        { "id": "qr_shs", "label": "SHS • Entry" },
+        { "id": "qr_shs_indoor", "floor": 1, "label": "SHS • 1F" },
+        { "id": "qr_shs_indoor_2", "floor": 2, "label": "SHS • 2F" },
+        { "id": "qr_shs_indoor_3", "floor": 3, "label": "SHS • 3F" },
+        { "id": "qr_shs_indoor_4", "floor": 4, "label": "SHS • 4F" },
+        { "id": "qr_shs_indoor_5", "floor": 5, "label": "SHS • 5F" }
+      ]
+    },
+    {
+      "id": "juniorHigh",
+      "display_name": "Junior High School Building",
+      "qr_markers": [
+        { "id": "qr_jhs_1", "floor": 1, "label": "JHS • 1F" },
+        { "id": "qr_jhs_2", "floor": 2, "label": "JHS • 2F" },
+        { "id": "qr_jhs_second_floor", "floor": 2, "label": "JHS • 2F (alt)" },
+        { "id": "qr_jhs_third_floor", "floor": 3, "label": "JHS • 3F" }
+      ]
+    },
+    {
+      "id": "elementary",
+      "display_name": "Elementary Building",
+      "qr_markers": [
+        { "id": "qr_elem", "label": "Elem • Entry" },
+        { "id": "qr_elementary_first_floor", "floor": 1, "label": "Elem • 1F" },
+        { "id": "qr_elem_first_floor_2", "floor": 1, "label": "Elem • 1F (alt)" },
+        { "id": "qr_elem_second_floor", "floor": 2, "label": "Elem • 2F" },
+        { "id": "qr_elem_second_floor_2", "floor": 2, "label": "Elem • 2F (alt)" }
+      ]
+    }
+  ]
+}

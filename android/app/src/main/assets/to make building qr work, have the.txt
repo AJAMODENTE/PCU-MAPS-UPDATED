@@ -1,0 +1,1 @@
+to make building qr work, have the logic in flutter frontend and when that specific qr code on that building is scanned, user is able to search rooms or offices listed in json file in flutter

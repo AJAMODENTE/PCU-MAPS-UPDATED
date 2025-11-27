@@ -1,0 +1,27 @@
+{
+  "buildings": [
+    {
+      "id": "nab1",
+      "display_name": "New Academic Building 1",
+      "paths": [
+        {
+          "id": "from_gate",
+          "indoor_entry_qr": "nab1_ground_entrance",
+          "steps": [
+            { "scan_qr": "main_gate_qr", "route_file": "outdoor/gate_to_jhs1.json", "arrival_message": "Proceed to JHS QR 1." },
+            { "scan_qr": "jhs_qr_1", "route_file": "outdoor/jhs1_to_jhs2.json" },
+            { "scan_qr": "jhs_qr_2", "route_file": "outdoor/jhs2_to_nab1.json", "arrival_message": "Enter NAB1 and go to 3rd floor, then scan the indoor QR." }
+          ]
+        },
+        {
+          "id": "from_college",
+          "indoor_entry_qr": "nab1_ground_entrance",
+          "steps": [
+            { "scan_qr": "college_qr_1", "route_file": "outdoor/college1_to_college2.json" },
+            { "scan_qr": "college_qr_2", "route_file": "outdoor/college2_to_nab1.json", "arrival_message": "Enter NAB1 and go to 3rd floor, then scan the indoor QR." }
+          ]
+        }
+      ]
+    }
+  ]
+}

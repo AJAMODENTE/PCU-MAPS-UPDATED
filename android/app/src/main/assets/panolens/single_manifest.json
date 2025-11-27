@@ -1,0 +1,9 @@
+{
+    "_comment": "Map curated POI ids to a single equirectangular image filename located in this same panolens/ folder.",
+    "cafeteria": "cafeteria.jpg",
+    "shed": "shed.jpg",
+    "gymnasium": "gymnasium.jpg",
+    "clinic": "clinic.jpg",
+    "gso_office": "gso_office.jpg",
+    "route_name": "single_manifest"
+}

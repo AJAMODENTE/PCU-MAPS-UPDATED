@@ -1,0 +1,1098 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Panolens Baseline Viewer v2</title>
+  <style>
+    html,body { height:100%; margin:0; }
+    #container { width:100%; height:100%; }
+    /* Hotspot visibility will now be controlled PER PANORAMA. We removed the global
+       forced display so hidden hotspots from previous panoramas do NOT flash during
+       the cross‑fade. When active we add a data attribute for styling if needed. */
+    .panolens-infospot[data-active-hotspot="1"],
+    .panolens-infospot[data-active-hotspot="1"] * {
+      opacity: 1;
+      visibility: visible;
+      z-index: 9999; /* bring to front when active */
+    }
+    .inline-hotspot-caption { text-shadow: 0 2px 4px rgba(0,0,0,.75); -webkit-font-smoothing: antialiased; }
+    /* Belt-and-suspenders: Never show Panolens' built-in tooltip DOM */
+    .panolens-infospot, .panolens-infospot *, .panolens-tooltip, .panolens-tooltip * {
+      display: none !important;
+      opacity: 0 !important;
+      visibility: hidden !important;
+      pointer-events: none !important;
+    }
+    #debugHud { position:fixed; bottom:12px; left:12px; min-width:200px; max-width:320px; padding:10px 12px; background:rgba(15,23,42,.78); color:#f8fafc; font:500 13px/1.5 system-ui,sans-serif; border-radius:8px; box-shadow:0 2px 10px rgba(0,0,0,.45); z-index:20000; pointer-events:none; display:none; white-space:pre-line; }
+    #debugTapMarker { position:fixed; width:16px; height:16px; border:2px solid rgba(96,165,250,.9); border-radius:50%; box-shadow:0 2px 6px rgba(15,23,42,.45); transform:translate(-50%,-50%); z-index:20000; pointer-events:none; display:none; background:rgba(96,165,250,.2); }
+  </style>
+  <script src="./three.min.js"></script>
+  <script src="./panolens.min.js"></script>
+</head>
+<body>
+  <div id="container"></div>
+  <div id="hotspotLabelLayer" style="position:fixed;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:15000"></div>
+  <div id="debugHud"></div>
+  <div id="debugTapMarker"></div>
+  <script>
+    (function(){
+      // Suppress debug logs in the embedded viewer
+      try { const __noop = ()=>{}; console.log = __noop; console.info = __noop; console.warn = __noop; } catch(_) {}
+      if (window.__PANOLENS_APP_BOOTED__) { return; }
+      window.__PANOLENS_APP_BOOTED__ = true;
+      const url = new URL(location.href);
+  const building = url.searchParams.get('building');
+  const initialFloorParam = url.searchParams.get('floor');
+  let currentFloorKey = initialFloorParam || null;
+  const start = url.searchParams.get('start');
+  const singleImage = url.searchParams.get('image');
+  const debugParamRaw = url.searchParams.get('debug');
+  const DEBUG_ENABLED = (()=>{
+    if (debugParamRaw === null) { return true; }
+    const normalized = String(debugParamRaw).toLowerCase();
+    return !(normalized === '0' || normalized === 'false' || normalized === 'off');
+  })();
+  const debugHud = document.getElementById('debugHud');
+  const debugTapMarker = document.getElementById('debugTapMarker');
+  if (debugHud) { debugHud.style.display = 'none'; }
+  if (debugTapMarker) { debugTapMarker.style.display = 'none'; }
+  // inline single-hotspot mode removed (now JSON-driven)
+  // Label positioning strategy:
+  // Instead of a fixed pixel offset (which appears to drift when you zoom),
+  // we anchor the label to a SECOND point on the sphere with the same yaw but
+  // a slightly lower pitch. That keeps the label locked to a true angular
+  // direction (same behavior as the hotspot) while still rendering it as a
+  // constant-size 2D overlay (no scale changes on zoom).
+  // Adjust LABEL_PITCH_OFFSET_DEG (negative = farther down). Small magnitudes (e.g., -6 to -15) look good.
+  const DEFAULT_LABEL_PITCH_OFFSET_DEG = -10; // fallback degrees below the hotspot
+  const LABEL_SCREEN_NUDGE_PX = 0; // tiny manual pixel tweak if you want (usually 0)
+  const FLOOR_NUMBER_TO_KEY = {
+    0: 'underGround',
+    1: 'firstFloor',
+    2: 'secondFloor',
+    3: 'thirdFloor',
+    4: 'fourthFloor',
+    5: 'fifthFloor',
+    6: 'sixthFloor',
+    7: 'seventhFloor',
+    8: 'eighthFloor',
+    9: 'ninthFloor',
+    10: 'tenthFloor'
+  };
+  const DEFAULT_FLOOR_SEARCH_ORDER = [
+    'underGround',
+    'underground',
+    'undergroundFloor',
+    'basement',
+    'lowerGround',
+    'groundFloor',
+    'mezzanine',
+    'firstFloor',
+    'secondFloor',
+    'thirdFloor',
+    'fourthFloor',
+    'fifthFloor',
+    'sixthFloor',
+    'seventhFloor',
+    'eighthFloor',
+    'ninthFloor',
+    'tenthFloor'
+  ];
+
+  function normalizeFloorKey(key){
+    return (key || '').toString().trim().toLowerCase();
+  }
+
+  function formatFloorLabel(key){
+    if (!key) { return ''; }
+    const normalized = normalizeFloorKey(key);
+    const specials = {
+      basement: 'Basement',
+      lowerground: 'Lower Ground',
+      groundfloor: 'Ground Floor',
+      mezzanine: 'Mezzanine',
+      roof: 'Roof',
+      underground: 'Underground Floor'
+    };
+    if (Object.prototype.hasOwnProperty.call(specials, normalized)) {
+      return specials[normalized];
+    }
+    const match = normalized.match(/^([a-z]+)floor$/);
+    if (match) {
+      const word = match[1];
+      return word.charAt(0).toUpperCase() + word.slice(1) + ' Floor';
+    }
+    return key;
+  }
+
+  const container = document.getElementById('container');
+  const viewer = new PANOLENS.Viewer({ container });
+  // Ensure the WebGL renderer uses the device's pixel ratio so the pano isn't soft
+  try {
+    const dpr = Math.max(1, (window.devicePixelRatio || 1));
+    if (viewer && viewer.renderer && typeof viewer.renderer.setPixelRatio === 'function') {
+      viewer.renderer.setPixelRatio(dpr);
+    }
+    window.addEventListener('resize', ()=>{
+      try { viewer && viewer.renderer && viewer.renderer.setPixelRatio(Math.max(1, (window.devicePixelRatio||1))); } catch(_){ }
+    });
+  } catch(_){ }
+
+  // Upgrade textures for sharpness once loaded: max anisotropy and no mipmap blur
+  function enhancePanoramaTexture(pano){
+    try {
+      pano && pano.addEventListener && pano.addEventListener('load', ()=>{
+        try {
+          const tex = pano.texture || (pano.material && pano.material.map) || null;
+          if (tex) {
+            const caps = viewer && viewer.renderer && viewer.renderer.capabilities;
+            const maxAniso = (caps && typeof caps.getMaxAnisotropy === 'function') ? caps.getMaxAnisotropy() : 1;
+            tex.anisotropy = Math.max(1, maxAniso);
+            // Reduce blur from mipmap sampling at oblique angles
+            if (THREE && THREE.LinearFilter) {
+              tex.minFilter = THREE.LinearFilter;
+              tex.magFilter = THREE.LinearFilter;
+            }
+            tex.needsUpdate = true;
+          }
+        } catch(_){ }
+      });
+    } catch(_){ }
+  }
+
+  let panoramas = []; let images = []; let currentIndex = 0;
+  // Filename helpers for Street-View style navigation
+  let filenames = [];
+  const panoByName = new Map();
+  const indexByName = new Map();
+    let hotspotConfig = null; // JSON config
+  const activeHotspotsByPanorama = new Map(); // pano.src -> runtime hotspot list (prebuilt)
+  let overlayLoopActive = false;
+  let prebuildDone = false;
+  const pointerVecWorld = new THREE.Vector3();
+  const pointerVecLocal = new THREE.Vector3();
+  const normalMatrix = new THREE.Matrix3();
+  let pointerDownMeta = null;
+  let lastTapSummary = '';
+  let lastStatusMessage = '';
+
+  function resolveCurrentFilename(){
+    if (Array.isArray(filenames) && filenames[currentIndex]) {
+      return filenames[currentIndex];
+    }
+    const pano = panoramas[currentIndex] || (viewer && viewer.panorama);
+    if (pano && pano.src) {
+      try {
+        const u = new URL(pano.src);
+        return decodeURIComponent(u.pathname.split('/').pop() || '');
+      } catch(_){
+        return pano.src;
+      }
+    }
+    return '';
+  }
+
+  function updateDebugState(){
+    if (!DEBUG_ENABLED) { return; }
+    if (debugHud) {
+      const total = panoramas.length || (viewer && viewer.panorama ? 1 : 0);
+      const safeIndex = total ? Math.min(currentIndex, total - 1) : 0;
+      const lines = [];
+      if (total) {
+        lines.push(`Panorama ${safeIndex + 1}/${total}`);
+      } else {
+        lines.push('Panorama data pending');
+      }
+      const name = resolveCurrentFilename();
+      if (name) { lines.push(`File: ${name}`); }
+      if (building && currentFloorKey) {
+        lines.push(`Floor: ${formatFloorLabel(currentFloorKey) || currentFloorKey}`);
+      }
+      if (lastTapSummary) { lines.push(lastTapSummary); }
+      else { lines.push('Tap the panorama to capture yaw/pitch.'); }
+      if (lastStatusMessage) { lines.push(lastStatusMessage); }
+      debugHud.textContent = lines.join('\n');
+      debugHud.style.display = 'block';
+    }
+  }
+
+  function computeYawPitchFromPointer(evt){
+    if (!DEBUG_ENABLED) { return null; }
+    const pano = viewer.panorama;
+    if (!pano) { return null; }
+    const cam = viewer.getCamera();
+    if (!cam) { return null; }
+    const rect = container.getBoundingClientRect();
+    const nx = ((evt.clientX - rect.left) / rect.width) * 2 - 1;
+    const ny = -((evt.clientY - rect.top) / rect.height) * 2 + 1;
+    pointerVecWorld.set(nx, ny, 0.5).unproject(cam);
+    pointerVecWorld.sub(cam.position).normalize();
+    if (typeof pano.updateMatrixWorld === 'function') {
+      pano.updateMatrixWorld(true);
+    }
+    normalMatrix.getNormalMatrix(pano.matrixWorld);
+    pointerVecLocal.copy(pointerVecWorld).applyMatrix3(normalMatrix).normalize();
+    const len = pointerVecLocal.length();
+    if (!len) { return null; }
+    const yClamped = Math.min(1, Math.max(-1, pointerVecLocal.y / len));
+    const phi = Math.acos(yClamped);
+    const pitch = 90 - THREE.MathUtils.radToDeg(phi);
+    let yaw = THREE.MathUtils.radToDeg(Math.atan2(pointerVecLocal.z, pointerVecLocal.x)) - 180;
+    yaw = THREE.MathUtils.euclideanModulo(yaw + 180, 360) - 180;
+    return { yaw, pitch };
+  }
+
+  function handleDebugTap(evt){
+    if (!DEBUG_ENABLED) { return; }
+    const result = computeYawPitchFromPointer(evt);
+    if (!result) { return; }
+    const offset = DEFAULT_LABEL_PITCH_OFFSET_DEG;
+    const yaw = result.yaw;
+    const pitch = result.pitch;
+    const labelPitch = pitch + offset;
+    const offsetString = (offset >= 0 ? '+' : '') + offset.toFixed(2);
+    const filename = resolveCurrentFilename();
+    const lines = [];
+    if (filename) {
+      lines.push(`File: ${filename}`);
+    }
+    lines.push(`Yaw ${yaw.toFixed(2)}° | Pitch ${pitch.toFixed(2)}°`);
+    lines.push(`Label pitch (${offsetString}° offset): ${labelPitch.toFixed(2)}°`);
+    lines.push(`JSON { "yawDeg": ${yaw.toFixed(2)}, "pitchDeg": ${pitch.toFixed(2)} }`);
+    lastTapSummary = lines.join('\n');
+    lastStatusMessage = '';
+    if (debugTapMarker) {
+      debugTapMarker.style.left = evt.clientX + 'px';
+      debugTapMarker.style.top = evt.clientY + 'px';
+      debugTapMarker.style.display = 'block';
+    }
+    updateDebugState();
+  }
+
+
+  if (DEBUG_ENABLED) {
+    const interactionTarget = (viewer && viewer.renderer && viewer.renderer.domElement) || container;
+    if (interactionTarget && interactionTarget.addEventListener) {
+      interactionTarget.addEventListener('pointerdown', evt=>{
+        if (!evt.isPrimary) { return; }
+        if (typeof evt.button === 'number' && evt.button !== 0) { return; }
+        pointerDownMeta = { x: evt.clientX, y: evt.clientY, time: Date.now() };
+      }, true);
+      const handlePointerEnd = evt=>{
+        if (!evt.isPrimary) { return; }
+        if (typeof evt.button === 'number' && evt.button !== 0) { pointerDownMeta = null; return; }
+        if (!pointerDownMeta) { return; }
+        const dist = Math.hypot(evt.clientX - pointerDownMeta.x, evt.clientY - pointerDownMeta.y);
+        const duration = Date.now() - pointerDownMeta.time;
+        pointerDownMeta = null;
+        if (dist > 6 || duration > 600) { return; }
+        handleDebugTap(evt);
+      };
+      interactionTarget.addEventListener('pointerup', handlePointerEnd, true);
+      interactionTarget.addEventListener('pointercancel', ()=>{ pointerDownMeta = null; }, true);
+      interactionTarget.addEventListener('pointerleave', ()=>{ pointerDownMeta = null; }, true);
+    }
+    updateDebugState();
+  }
+
+  // ==============================================
+  // INITIAL PANORAMA ORIENTATION
+  // Change this value (in degrees) to rotate what the user sees first.
+  // Positive = turn initial view to the RIGHT.
+  // Negative = turn initial view to the LEFT.
+  // Examples:
+  //   90  -> face what was originally on your right side
+  //  -90  -> face what was originally on your left side
+  //  180  -> face behind the default forward direction
+  //   0   -> no rotation (current default)
+  const INITIAL_PANO_YAW_DEG = -90; // <--- EDIT THIS NUMBER ONLY
+  // ==============================================
+
+      // ------------------------------------------------------------------
+      // NEUTRALIZE DEFAULT PANOLENS INFOSPOT TOGGLE/HIDE BEHAVIOR
+      // Panolens normally toggles visibility / focus of an Infospot when tapped.
+      // We override onClick and hide so the hotspot never disappears.
+      // ------------------------------------------------------------------
+      (function neutralizeInfospotToggle(){
+        if (!window.PANOLENS || !PANOLENS.Infospot) return;
+        const proto = PANOLENS.Infospot.prototype;
+        if (!proto.__alwaysVisiblePatchApplied) {
+          if (typeof proto.onClick === 'function') {
+            proto.__originalOnClick = proto.onClick;
+            proto.onClick = function(ev){
+              // Prevent built‑in toggle; just force visible
+              this.visible = true;
+              // Keep Panolens DOM element hidden; we render our own labels
+              if (this.element){ this.element.style.display='none'; this.element.style.opacity='0'; this.element.style.visibility='hidden'; }
+              // Do NOT call original to avoid toggle
+            };
+          }
+          if (typeof proto.hide === 'function') {
+            proto.__originalHide = proto.hide;
+            proto.hide = function(){
+              // swallow hide attempts
+              this.visible = true;
+              if (this.element){ this.element.style.display='none'; this.element.style.opacity='0'; this.element.style.visibility='hidden'; }
+            };
+          }
+          if (typeof proto.focus === 'function') {
+            // focus sometimes changes internal state; keep but harden visibility after
+            const origFocus = proto.focus;
+            proto.focus = function(){
+              try { origFocus.apply(this, arguments); } catch(_){ }
+              this.visible = true;
+              if (this.element){ this.element.style.display='none'; this.element.style.opacity='0'; this.element.style.visibility='hidden'; }
+            };
+          }
+          if (typeof proto.focusOut === 'function') {
+            const origFocusOut = proto.focusOut;
+            proto.focusOut = function(){
+              try { origFocusOut.apply(this, arguments); } catch(_){ }
+              this.visible = true;
+              if (this.element){ this.element.style.display='none'; this.element.style.opacity='0'; this.element.style.visibility='hidden'; }
+            };
+          }
+          // HARD DISABLE any tooltip/DOM text creation so labels only come from hotspots.json
+          if (typeof proto.addHoverText === 'function') {
+            proto.addHoverText = function(){ return this; };
+          }
+          if (typeof proto.showElement === 'function') {
+            proto.showElement = function(){ /* no-op: custom overlay only */ };
+          }
+          if (typeof proto.hideElement === 'function') {
+            proto.hideElement = function(){ /* no-op */ };
+          }
+          if (typeof proto.createTooltipElement === 'function') {
+            const origCreate = proto.createTooltipElement;
+            proto.createTooltipElement = function(){ try { const el = origCreate.apply(this, arguments); if (el && el.parentNode) { el.parentNode.removeChild(el); } } catch(_){}; this.element = null; return null; };
+          }
+          proto.__alwaysVisiblePatchApplied = true;
+          console.log('[patch] Infospot toggle neutralized');
+        }
+      })();
+
+      function goTo(i){
+        if(!panoramas.length) return;
+        const leaving = panoramas[currentIndex];
+        if(leaving){ hidePanoramaHotspots(leaving); }
+        currentIndex = Math.max(0, Math.min(i, panoramas.length-1));
+        if (DEBUG_ENABLED) {
+          lastTapSummary = '';
+          if (debugTapMarker) { debugTapMarker.style.display = 'none'; }
+        }
+        viewer.setPanorama(panoramas[currentIndex]);
+        // Show hotspots instantly (already built) for new panorama
+        showPanoramaHotspots(panoramas[currentIndex]);
+        if (DEBUG_ENABLED) { updateDebugState(); }
+      }
+
+      // SINGLE-PANORAMA MODE: triggered when building === 'single'
+      if (building === 'single' && singleImage) {
+        try {
+          const src = `https://appassets.androidplatform.net/assets/panolens/${encodeURIComponent(singleImage)}`;
+          const singlePano = new PANOLENS.ImagePanorama(src);
+          if (INITIAL_PANO_YAW_DEG !== 0) {
+            singlePano.rotation.y = THREE.MathUtils.degToRad(INITIAL_PANO_YAW_DEG);
+          }
+          viewer.add(singlePano);
+          viewer.setPanorama(singlePano);
+          enhancePanoramaTexture(singlePano);
+          panoramas = [singlePano];
+          filenames = [singleImage];
+          currentIndex = 0;
+          if (DEBUG_ENABLED) {
+            lastTapSummary = '';
+            if (debugTapMarker) { debugTapMarker.style.display = 'none'; }
+            updateDebugState();
+          }
+        } catch(e){ console.warn('Single panorama failed', e); }
+        return; // Skip multi-floor logic entirely
+      }
+
+      async function loadFloor(building, floorKey, start){
+        if (!floorKey) { throw new Error('Missing floor identifier'); }
+        const api = `https://appassets.androidplatform.net/api/floorlist/${encodeURIComponent(building)}/${encodeURIComponent(floorKey)}`;
+        const res = await fetch(api);
+        if(!res.ok){
+          let body=''; try{ body = await res.text(); }catch{}
+          throw new Error(`Failed to list floor images (${res.status}). URL: ${api} ${body?'- '+body:''}`);
+        }
+        // Clear any prior floor state so we don't keep stale mappings/hotspots
+        try {
+          activeHotspotsByPanorama.forEach(list => { try { cleanupRuntimeList(list); } catch(_){} });
+          activeHotspotsByPanorama.clear();
+        } catch(_){ }
+        try { panoByName.clear(); indexByName.clear(); } catch(_){ }
+        // Dispose and remove previous panoramas to free memory/GPU when switching floors
+        try {
+          if (Array.isArray(panoramas) && panoramas.length) {
+            panoramas.forEach(p => {
+              try { if (viewer && typeof viewer.remove === 'function') { viewer.remove(p); } } catch(_){}
+              try { if (typeof p.dispose === 'function') { p.dispose(); } } catch(_){}
+            });
+          }
+        } catch(_){}
+
+        images = await res.json();
+        if(!Array.isArray(images) || !images.length) throw new Error('No images on floor');
+  currentFloorKey = floorKey;
+        filenames = images.map(u=>{ try { const p=new URL(u); return decodeURIComponent(p.pathname.split('/').pop()); } catch { return u; }});
+        console.log('[floor images]', filenames);
+        panoramas = images.map(src=>{
+          const pano = new PANOLENS.ImagePanorama(src);
+          // Apply initial rotation (affects this panorama's texture orientation)
+          if (INITIAL_PANO_YAW_DEG !== 0) {
+            pano.rotation.y = THREE.MathUtils.degToRad(INITIAL_PANO_YAW_DEG);
+          }
+          // Improve texture sampling and sharpness when the texture is ready
+          enhancePanoramaTexture(pano);
+          pano.addEventListener('enter', ()=>{
+            console.log('[pano enter]', src);
+            // Lazy-build hotspots for this image if not already present (by filename only)
+            try {
+              const name = (()=>{ try { const u = new URL(pano.src); return decodeURIComponent(u.pathname.split('/').pop()||''); } catch { return ''; } })();
+              if (!activeHotspotsByPanorama.has(pano.src)) {
+                const meta = resolveHotspotListForFilename(name, { withMeta: true });
+                const cfgList = meta && Array.isArray(meta.list) ? meta.list : [];
+                if (cfgList.length) {
+                  const runtimes = cfgList.map((c, index)=>createHotspotRuntime(pano, c, {
+                    filename: name,
+                    listRef: cfgList,
+                    index,
+                    scope: (meta && meta.scope) || null
+                  }));
+                  activeHotspotsByPanorama.set(pano.src, runtimes);
+                }
+              }
+            } catch(_){ }
+            // Show only this panorama's hotspots when entered (covers swipe navigation)
+            try { showPanoramaHotspots(pano); } catch(_){}
+            // Sync current index with the newly entered pano
+            const idx = panoramas.indexOf(pano);
+            if (idx >= 0) { currentIndex = idx; }
+            if (DEBUG_ENABLED) {
+              lastTapSummary = '';
+              if (debugTapMarker) { debugTapMarker.style.display = 'none'; }
+              updateDebugState();
+            }
+          });
+          pano.addEventListener('leave', ()=>{
+            console.log('[pano leave]', src);
+            // Hide hotspots on leave to avoid any carry-over
+            try { hidePanoramaHotspots(pano); } catch(_){}
+          });
+          return pano;
+        });
+        panoramas.forEach((p,i)=>{
+          viewer.add(p);
+          const name = filenames[i];
+          if (name){ panoByName.set(name, p); indexByName.set(name, i); }
+        });
+        if(start){
+          // Start is a filename (e.g., college_f2_015.jpg). Compare by filename, not full URL,
+          // because image URLs may differ (e.g., zipped asset paths) across floors/environments.
+          const startName = (()=>{ try { return decodeURIComponent(start); } catch { return String(start||''); } })();
+          const idx = filenames.indexOf(startName);
+          currentIndex = idx>=0?idx:0;
+        } else { currentIndex = 0; }
+        // Prebuild all hotspots for this floor now that images + config are loaded
+        prebuildDone = false; // allow prebuild after a floor change
+        prebuildAllHotspots();
+        const friendlyFloor = formatFloorLabel(currentFloorKey) || currentFloorKey || '';
+        if (friendlyFloor) {
+          lastStatusMessage = `Loaded ${friendlyFloor}.`;
+        }
+        goTo(currentIndex);
+      }
+
+      async function loadHotspotConfig(){
+        let loadedFromBridge = false;
+        try {
+          if (window.StreetViewBridge && typeof window.StreetViewBridge.loadHotspots === 'function') {
+            const raw = window.StreetViewBridge.loadHotspots();
+            if (raw && String(raw).trim().length) {
+              hotspotConfig = JSON.parse(raw);
+              loadedFromBridge = true;
+              lastStatusMessage = 'Loaded hotspots.json from Downloads/AR Hotspot.';
+              updateDebugState();
+              return;
+            }
+          }
+        } catch (bridgeErr) {
+          console.warn('[hotspots] device load failed', bridgeErr);
+        }
+        try {
+          // Add a cache-busting query to ensure the latest hotspots.json is always fetched
+          const res = await fetch('./hotspots.json?v=' + Date.now());
+          if(!res.ok) throw new Error('hotspots.json fetch failed '+res.status);
+          hotspotConfig = await res.json();
+          const flatKeys = Object.keys(hotspotConfig.panoramas||{});
+          const buildingKeys = hotspotConfig.buildings ? Object.keys(hotspotConfig.buildings) : [];
+          console.log('[hotspots] config loaded; flat keys=', flatKeys, 'buildings=', buildingKeys);
+          if (!loadedFromBridge) {
+            lastStatusMessage = 'Loaded hotspots.json from bundled assets.';
+            updateDebugState();
+          }
+        } catch(e){
+          console.warn('[hotspots] config not loaded', e);
+          hotspotConfig = { panoramas:{} };
+          lastStatusMessage = 'Failed to load hotspots.json; starting with empty data.';
+          updateDebugState();
+        }
+      }
+
+      function createMapPinTexture(size){
+        // Map-style teardrop location pin with a white inner dot.
+        // The tip of the pin is placed at the exact center of the canvas so it aligns with the 3D anchor point.
+        size = size || 256;
+        const c = document.createElement('canvas');
+        c.width = c.height = size;
+        const ctx = c.getContext('2d');
+        ctx.clearRect(0,0,size,size);
+
+        const cx = size / 2;      // canvas center X
+        const cy = size / 2;      // canvas center Y (also the pin tip location)
+
+        // Ensure the pin never clips at the top by reserving a margin and deriving the head radius.
+        const strokeW = Math.max(2, size * 0.04);
+        const topMargin = Math.max(6, size * 0.06) + strokeW * 0.5; // include half stroke in safety margin
+        const offsetFactor = 1.2; // how far the head center sits above the tip, in units of r
+        // From constraint: topY = cy - r*(offsetFactor+1) >= topMargin  ->  r <= (cy - topMargin)/(offsetFactor+1)
+        const rFit = (cy - topMargin) / (offsetFactor + 1);
+        // Aesthetic clamp range; keeps proportions pleasant at various sizes
+        const r = Math.max(size * 0.18, Math.min(rFit, size * 0.24));
+        const headCY = cy - r * offsetFactor; // head center above the tip
+
+        // Soft shadow for depth (downward, so it won't cause top clipping)
+        ctx.save();
+        ctx.shadowColor = 'rgba(0,0,0,0.35)';
+        ctx.shadowBlur = Math.max(6, size * 0.06);
+        ctx.shadowOffsetY = Math.max(2, size * 0.03);
+
+        // Pin silhouette: left curve -> top arc -> right curve -> back to tip
+        ctx.beginPath();
+        ctx.moveTo(cx, cy); // tip
+        ctx.quadraticCurveTo(cx - r * 0.95, headCY + r * 0.9, cx - r, headCY);
+        ctx.arc(cx, headCY, r, Math.PI, 0, false);
+        ctx.quadraticCurveTo(cx + r * 0.95, headCY + r * 0.9, cx, cy);
+        ctx.closePath();
+
+        // Fill and outline
+        ctx.fillStyle = '#ef4444'; // red-500
+        ctx.fill();
+        ctx.lineWidth = strokeW;
+        ctx.strokeStyle = '#ffffff';
+        ctx.stroke();
+        ctx.restore();
+
+        // Inner white dot on the pin head
+        ctx.beginPath();
+        ctx.arc(cx, headCY, r * 0.45, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+
+        return c.toDataURL('image/png');
+      }
+
+  const markerTexture = createMapPinTexture(256);
+      function createArrowTexture(size, color){
+        size = size || 256; color = color || '#10b981';
+        const c = document.createElement('canvas'); c.width = c.height = size; const ctx = c.getContext('2d');
+        ctx.clearRect(0,0,size,size);
+        const cx = size/2, cy = size/2;
+        // shadow
+        ctx.save(); ctx.shadowColor='rgba(0,0,0,0.35)'; ctx.shadowBlur=size*0.08; ctx.shadowOffsetY=size*0.06;
+        // up arrow / chevron with stem
+        ctx.beginPath();
+        const w = size*0.5, h = size*0.5;
+        ctx.moveTo(cx, cy-h*0.6);
+        ctx.lineTo(cx+w*0.36, cy);
+        ctx.lineTo(cx+w*0.18, cy);
+        ctx.lineTo(cx+w*0.18, cy+h*0.5);
+        ctx.lineTo(cx-w*0.18, cy+h*0.5);
+        ctx.lineTo(cx-w*0.18, cy);
+        ctx.lineTo(cx-w*0.36, cy);
+        ctx.closePath();
+        ctx.fillStyle = color; ctx.fill();
+        ctx.restore();
+        ctx.lineWidth = Math.max(2, size*0.04); ctx.strokeStyle = '#ffffff'; ctx.stroke();
+        return c.toDataURL('image/png');
+      }
+  const arrowTexture = createArrowTexture(256, '#10b981');
+
+      function toCartesian(yawDeg, pitchDeg, radius){
+        const phi = (90 - pitchDeg) * Math.PI / 180;
+        const theta = (yawDeg + 180) * Math.PI / 180;
+        return { x: radius * Math.sin(phi) * Math.cos(theta), y: radius * Math.cos(phi), z: radius * Math.sin(phi) * Math.sin(theta) };
+      }
+
+  function createHotspotRuntime(pano, cfg, meta){
+        const runtimeMeta = {
+          filename: meta && meta.filename ? meta.filename : (()=>{ try { const u = new URL(pano.src); return decodeURIComponent(u.pathname.split('/').pop()||''); } catch { return ''; } })(),
+          index: meta && typeof meta.index === 'number' ? meta.index : null,
+          scope: meta && meta.scope ? meta.scope : null,
+          listRef: meta && meta.listRef ? meta.listRef : null
+        };
+        /* Config schema (extended):
+           Required for icon: yawDeg, pitchDeg (degrees)
+           Optional label separate coords: labelYawDeg, labelPitchDeg
+           labelOffsetPitchDeg: delta added AFTER picking labelPitchDeg (or pitchDeg if not provided)
+           textOnly: true  -> create ONLY a label anchored at (labelYawDeg|yawDeg, labelPitchDeg|pitchDeg + offset)
+           iconOnly: true  -> create ONLY an icon (no overlay label)
+           size: icon size (fallback to defaultIcon.size)
+        */
+        const radius = 3000;
+        // Determine nav type early so we can set sensible defaults
+        const navStrEarly = (cfg.nav || '').toString().toLowerCase();
+        const isNavEarly = (cfg.type === 'nav') || !!cfg.nav || !!cfg.to;
+        const GROUND_PITCH_DEG = -25; // default ground placement for nav arrows
+
+        const iconYaw = cfg.yawDeg;
+        let iconPitch = cfg.pitchDeg;
+        if (typeof iconPitch !== 'number' && isNavEarly && (navStrEarly === 'left' || navStrEarly === 'right' || navStrEarly === 'next' || navStrEarly === 'prev')) {
+          iconPitch = GROUND_PITCH_DEG;
+        }
+        const labelYaw = (typeof cfg.labelYawDeg === 'number') ? cfg.labelYawDeg : iconYaw;
+        const labelPitchBase = (typeof cfg.labelPitchDeg === 'number') ? cfg.labelPitchDeg : (typeof iconPitch === 'number' ? iconPitch : 0);
+        const finalLabelPitch = labelPitchBase + (typeof cfg.labelOffsetPitchDeg === 'number' ? cfg.labelOffsetPitchDeg : DEFAULT_LABEL_PITCH_OFFSET_DEG);
+
+        let spot = null;
+        if(!cfg.textOnly){
+          const size = cfg.size || hotspotConfig?.defaultIcon?.size || 512;
+            const isNav = isNavEarly;
+            spot = new PANOLENS.Infospot(size, isNav ? arrowTexture : markerTexture);
+            const pos = toCartesian(iconYaw, iconPitch, radius);
+            // Place in pano local space; Panolens will handle world transform
+            spot.position.set(pos.x,pos.y,pos.z);
+            spot.visible = true; pano.add(spot);
+            // For navigation hotspots, rotate the arrow sprite so it points appropriately
+            if (isNav) {
+              try {
+                // Infer a direction from cfg.nav/id/label
+                const navStr = navStrEarly;
+                const idStr = (cfg.id || '').toString().toLowerCase();
+                const labelStr = (cfg.label || '').toString().toLowerCase();
+              let dir = 'up'; // Default direction
+                if (navStr) {
+                if (navStr === 'up') dir = 'up';
+                else if (navStr === 'down') dir = 'down';
+                else if (navStr === 'forward' || navStr === 'next') dir = 'up';   // per request: forward => up
+                else if (navStr === 'back' || navStr === 'prev') dir = 'up';      // per request: back => up
+                  else if (navStr === 'left') dir = 'left';
+                  else if (navStr === 'right') dir = 'right';
+                } else {
+                  const text = idStr + ' ' + labelStr;
+                if (text.includes('down')) dir = 'down';
+                else if (text.includes('back') || text.includes('prev')) dir = 'up';
+                else if (text.includes('forward') || text.includes('next')) dir = 'up';
+                  else if (text.includes('right')) dir = 'right';
+                  else if (text.includes('left')) dir = 'left';
+                  else dir = 'up';
+                }
+                // Fix inversion: rotate texture so LEFT points left and RIGHT points right
+                // three.js texture rotation is counter-clockwise for positive angles
+                // Default arrow graphic points UP; CCW +90 -> LEFT, CW -90 -> RIGHT
+                const rotMap = { up: 0, right: -Math.PI/2, down: Math.PI, left: Math.PI/2 };
+                const rot = rotMap[dir] ?? 0;
+                if (spot.material && typeof spot.material.rotation === 'number') {
+                  spot.material.rotation = rot;
+                } else {
+                  // Fallback for any alternate material handling
+                  try { spot.rotation.z = rot; } catch(_){ }
+                }
+              } catch(_){ }
+            }
+            // Remove any built-in DOM element to prevent duplicate text entirely
+            try { if (spot.element) { spot.element.remove(); } } catch(_){}
+            spot.element = null;
+            spot.userData.__jsonHotspot = true; // tag for robust cleanup
+        }
+
+        let labelEl = null; let anchorVec = null;
+        if(!cfg.iconOnly && (cfg.label || cfg.textOnly)){
+          const labelLayer = document.getElementById('hotspotLabelLayer');
+          labelEl = document.createElement('div');
+          labelEl.className = 'hotspot-label';
+          labelEl.textContent = cfg.label || '';
+          labelEl.style.cssText = 'position:absolute;left:0;top:0;transform:translate(-50%,-50%);padding:6px 10px;background:rgba(17,24,39,.65);color:#fff;font:600 16px system-ui,sans-serif;border-radius:8px;pointer-events:none;white-space:pre;display:none;box-shadow:0 2px 8px rgba(0,0,0,.35);letter-spacing:.2px;text-align:center;';
+          labelLayer.appendChild(labelEl);
+          const lPos = toCartesian(labelYaw, finalLabelPitch, radius);
+          anchorVec = new THREE.Vector3(lPos.x,lPos.y,lPos.z);
+        }
+
+        console.log('[hotspot runtime created]', {
+          pano: (()=>{ try { const u=new URL(pano.src); return decodeURIComponent(u.pathname.split('/').pop()); } catch { return pano.src; } })(),
+          id: cfg.id,
+          hasIcon: !!spot,
+          hasLabel: !!labelEl,
+          iconYaw: iconYaw, iconPitch: iconPitch,
+          labelYaw: labelYaw, labelPitch: finalLabelPitch
+        });
+
+  const runtimeObj = { config: cfg, spot, labelEl, anchorVec, pano, meta: runtimeMeta };
+  if (spot) {
+    let __lastTap = 0;
+    spot.addEventListener('click', async ev=>{
+      const now = Date.now();
+      const dbl = now - __lastTap < 320;
+      __lastTap = now;
+      if (dbl && ((cfg.type === 'nav') || cfg.nav || cfg.to)) {
+        let baseName='';
+        try { const u = new URL(pano.src); baseName = decodeURIComponent(u.pathname.split('/').pop()||''); } catch { baseName=''; }
+        let targetName = null;
+        if (cfg.to) { targetName = cfg.to; }
+        else if (cfg.nav === 'next' || cfg.nav === 'prev') {
+          const idx = indexByName.has(baseName) ? indexByName.get(baseName) : currentIndex;
+          const nextIdx = cfg.nav === 'next' ? idx + 1 : idx - 1;
+          if (nextIdx >= 0 && nextIdx < filenames.length) { targetName = filenames[nextIdx]; }
+        }
+        if (targetName){
+          const idx = indexByName.get(targetName);
+          if (typeof idx === 'number') { goTo(idx); }
+          else {
+            const p = panoByName.get(targetName);
+            if (p){ viewer.setPanorama(p); }
+            else {
+              await (async function switchToFloorContaining(){
+                if (!building) return false;
+                const seenFloors = new Set();
+                const candidateList = [];
+                const addCandidate = (value, opts)=>{
+                  if (!value) return;
+                  if (seenFloors.has(value)) return;
+                  seenFloors.add(value);
+                  if (opts && opts.toFront) {
+                    candidateList.unshift(value);
+                  } else {
+                    candidateList.push(value);
+                  }
+                };
+                addCandidate(currentFloorKey);
+                DEFAULT_FLOOR_SEARCH_ORDER.forEach(name=>addCandidate(name));
+                const m = /_f(\d+)_/i.exec(targetName || '');
+                if (m) {
+                  const n = parseInt(m[1], 10);
+                  const ord = FLOOR_NUMBER_TO_KEY[n];
+                  if (ord) { addCandidate(ord, { toFront: true }); }
+                }
+                if ((targetName || '').toLowerCase().includes('ug') || /under ?ground/i.test(targetName || '')) {
+                  addCandidate('underGround', { toFront: true });
+                }
+                for (const f of candidateList){
+                  try {
+                    const api = `https://appassets.androidplatform.net/api/floorlist/${encodeURIComponent(building)}/${encodeURIComponent(f)}`;
+                    const res = await fetch(api);
+                    if (!res.ok) continue;
+                    const list = await res.json();
+                    const names = Array.isArray(list) ? list.map(u=>{ try { const p=new URL(u); return decodeURIComponent(p.pathname.split('/').pop()); } catch { return u; } }) : [];
+                    if (names.includes(targetName)){
+                      await loadFloor(building, f, targetName);
+                      return true;
+                    }
+                  } catch(_){ }
+                }
+                return false;
+              })();
+            }
+          }
+        }
+        return;
+      }
+      if (!((cfg.type === 'nav') || cfg.nav || cfg.to)) {
+        console.log('[hotspot click]', cfg.id||cfg.label||cfg.id);
+      }
+    });
+  }
+
+  return runtimeObj;
+      }
+
+        function hideAllExcept(activePano){
+          activeHotspotsByPanorama.forEach((list, pSrc)=>{
+            list.forEach(r=>{
+              const isActive = activePano && (activePano === r.pano || activePano.src === r.pano.src);
+              if(!isActive){
+                if(r.spot){ r.spot.visible = false; }
+                if(r.labelEl){ r.labelEl.style.display='none'; }
+              }
+            });
+          });
+        }
+
+        function resolveHotspotListForFilename(filename, options){
+          const opts = options || {};
+          const create = !!opts.create;
+          const withMeta = !!opts.withMeta;
+          let list = null;
+          let scope = null;
+
+          if (!hotspotConfig || typeof hotspotConfig !== 'object') {
+            if (!create) {
+              return withMeta ? { list: null, scope: null } : null;
+            }
+            hotspotConfig = { panoramas: {} };
+          }
+
+          if (hotspotConfig.buildings && building && currentFloorKey) {
+            if (!hotspotConfig.buildings || typeof hotspotConfig.buildings !== 'object') {
+              hotspotConfig.buildings = {};
+            }
+            let buildingEntry = hotspotConfig.buildings[building];
+            if (!buildingEntry && create) {
+              buildingEntry = { floors: {} };
+              hotspotConfig.buildings[building] = buildingEntry;
+            }
+            if (buildingEntry) {
+              if (!buildingEntry.floors && create) {
+                buildingEntry.floors = {};
+              }
+              const floors = buildingEntry.floors;
+              if (floors) {
+                let floorEntry = floors[currentFloorKey];
+                if (!floorEntry && create) {
+                  floorEntry = { panoramas: {} };
+                  floors[currentFloorKey] = floorEntry;
+                }
+                if (floorEntry) {
+                  if (!floorEntry.panoramas && create) {
+                    floorEntry.panoramas = {};
+                  }
+                  const panoMap = floorEntry.panoramas;
+                  if (panoMap && Array.isArray(panoMap[filename])) {
+                    list = panoMap[filename];
+                    scope = 'building';
+                  } else if (panoMap && create) {
+                    panoMap[filename] = [];
+                    list = panoMap[filename];
+                    scope = 'building';
+                  }
+                }
+              }
+            }
+          }
+
+          if (!list) {
+            if (!hotspotConfig.panoramas && create) {
+              hotspotConfig.panoramas = {};
+            }
+            if (hotspotConfig.panoramas) {
+              if (Array.isArray(hotspotConfig.panoramas[filename])) {
+                list = hotspotConfig.panoramas[filename];
+                scope = 'global';
+              } else if (create) {
+                hotspotConfig.panoramas[filename] = [];
+                list = hotspotConfig.panoramas[filename];
+                scope = 'global';
+              }
+            }
+          }
+
+          if (withMeta) {
+            return { list, scope };
+          }
+          return list;
+        }
+
+        function cleanupRuntimeList(list){
+          if(!Array.isArray(list)) return;
+          list.forEach(r=>{ try { if(r.labelEl && r.labelEl.parentNode) { r.labelEl.parentNode.removeChild(r.labelEl); } } catch{} });
+        }
+
+        function prebuildAllHotspots(){
+          if(prebuildDone) return; prebuildDone = true;
+          if(!hotspotConfig) return;
+          panoramas.forEach(pano=>{
+            const name = (()=>{ try { const u = new URL(pano.src); return decodeURIComponent(u.pathname.split('/').pop()||''); } catch { return ''; } })();
+            const meta = resolveHotspotListForFilename(name, { withMeta: true });
+            const cfgList = meta && Array.isArray(meta.list) ? meta.list : [];
+            if(cfgList.length){
+              // If an older list exists for the same pano (e.g., hot-reload), clean it up first
+              const prior = activeHotspotsByPanorama.get(pano.src);
+              if(prior){ cleanupRuntimeList(prior); activeHotspotsByPanorama.delete(pano.src); }
+              const runtimes = cfgList.map((c, index)=>createHotspotRuntime(pano, c, {
+                filename: name,
+                listRef: cfgList,
+                index,
+                scope: (meta && meta.scope) || null
+              }));
+              activeHotspotsByPanorama.set(pano.src, runtimes);
+              // Initially hide (will show only when pano active)
+              runtimes.forEach(r=>{
+                try { if(r.spot && r.spot.element){ r.spot.element.style.display='none'; r.spot.element.style.opacity='0'; } } catch{}
+                try { r.labelEl.style.display='none'; } catch{}
+              });
+              console.log('[hotspots] prebuilt', runtimes.length, 'for', name);
+            }
+          });
+          startOverlayLoop();
+        }
+
+        function hidePanoramaHotspots(pano){
+          const list = activeHotspotsByPanorama.get(pano.src); if(!list) return;
+          list.forEach(r=>{
+            if(r.spot){
+              r.spot.visible = false; // stop rendering in 3D
+              if(r.spot.element){
+                r.spot.element.removeAttribute('data-active-hotspot');
+                r.spot.element.style.display = 'none';
+                r.spot.element.style.opacity = '0';
+                r.spot.element.style.visibility = 'hidden';
+              }
+            }
+            if(r.labelEl){ r.labelEl.style.display='none'; }
+          });
+        }
+        function showPanoramaHotspots(pano){
+          hideAllExcept(pano);
+          const list = activeHotspotsByPanorama.get(pano.src); if(!list) return;
+          list.forEach(r=>{
+            if(r.spot){
+              r.spot.visible = true;
+              if(r.spot.element){
+                // Keep Panolens DOM hidden; only custom overlay labels are shown
+                r.spot.element.removeAttribute('data-active-hotspot');
+                r.spot.element.style.display = 'none';
+                r.spot.element.style.opacity = '0';
+                r.spot.element.style.visibility = 'hidden';
+              }
+            }
+            if(r.labelEl){ r.labelEl.style.display='block'; }
+          });
+        }
+
+        function startOverlayLoop(){
+          if(overlayLoopActive) return; overlayLoopActive = true;
+          const cam = viewer.getCamera();
+          const camDir = new THREE.Vector3();
+          const camPos = new THREE.Vector3();
+          function frame(){
+            if(!overlayLoopActive) return;
+            activeHotspotsByPanorama.forEach((list,pSrc)=>{
+              list.forEach(r=>{
+                const active = viewer.panorama && (viewer.panorama === r.pano || viewer.panorama.src === r.pano.src);
+                if(active){
+                  // Lazy ensure hotspots exist for the actively viewed panorama
+                  try {
+                    if (!activeHotspotsByPanorama.has(r.pano.src)) {
+                      const name = (()=>{ try { const u = new URL(r.pano.src); return decodeURIComponent(u.pathname.split('/').pop()||''); } catch { return ''; } })();
+                      const meta = resolveHotspotListForFilename(name, { withMeta: true });
+                      const cfgList = meta && Array.isArray(meta.list) ? meta.list : [];
+                      if (cfgList.length) {
+                        const runtimes = cfgList.map((c, index)=>createHotspotRuntime(r.pano, c, {
+                          filename: name,
+                          listRef: cfgList,
+                          index,
+                          scope: (meta && meta.scope) || null
+                        }));
+                        activeHotspotsByPanorama.set(r.pano.src, runtimes);
+                      }
+                    }
+                  } catch(_){ }
+                  // Ensure visible & positioned
+                  if(r.spot){ r.spot.visible = true; }
+                  if(r.spot && r.spot.element){
+                    // Hide built-in DOM always to avoid duplicate label elements
+                    r.spot.element.removeAttribute('data-active-hotspot');
+                    r.spot.element.style.display='none';
+                    r.spot.element.style.opacity='0';
+                    r.spot.element.style.visibility='hidden';
+                  }
+                  // Recompute or update label anchor so it matches the icon yaw/pitch + offset
+                  const useYaw = (typeof r.config.labelYawDeg === 'number') ? r.config.labelYawDeg : r.config.yawDeg;
+                  const basePitch = (typeof r.config.labelPitchDeg === 'number') ? r.config.labelPitchDeg : r.config.pitchDeg;
+                  const finalLabelPitch = basePitch + (typeof r.config.labelOffsetPitchDeg === 'number' ? r.config.labelOffsetPitchDeg : DEFAULT_LABEL_PITCH_OFFSET_DEG);
+                  const labPos = toCartesian(useYaw, finalLabelPitch, 3000);
+                  r.anchorVec.set(labPos.x, labPos.y, labPos.z);
+
+                  // Project label anchor from pano-local to world, then to screen
+                  const worldPos = r.anchorVec.clone();
+                  if (r.pano && typeof r.pano.localToWorld === 'function') {
+                    r.pano.localToWorld(worldPos);
+                  }
+                  // Camera-facing cull: hide when point is behind the camera
+                  cam.getWorldDirection(camDir);
+                  cam.getWorldPosition(camPos);
+                  const toPoint = worldPos.clone().sub(camPos).normalize();
+                  const facingDot = camDir.dot(toPoint); // >0 in front, <=0 behind
+
+                  if (facingDot <= 0) {
+                    r.labelEl.style.display='none';
+                    r.labelEl.dataset.visible='0';
+                  } else {
+                    const projected = worldPos.project(cam);
+                    // Clip-space cull: only render when within the viewport frustum
+                    const inFrustum = projected.x >= -1 && projected.x <= 1 && projected.y >= -1 && projected.y <= 1 && projected.z >= -1 && projected.z <= 1;
+                    if (!inFrustum) {
+                      r.labelEl.style.display='none';
+                      r.labelEl.dataset.visible='0';
+                    } else {
+                      const halfW = window.innerWidth/2, halfH = window.innerHeight/2;
+                      const screenX = projected.x * halfW + halfW;
+                      const screenY = -projected.y * halfH + halfH;
+                      r.labelEl.style.left = screenX + 'px';
+                      r.labelEl.style.top = (screenY + LABEL_SCREEN_NUDGE_PX) + 'px';
+                      r.labelEl.style.display='block';
+                      r.labelEl.dataset.visible='1';
+                    }
+                  }
+                } else {
+                  if(r.spot){ r.spot.visible = false; }
+                  if(r.spot && r.spot.element){
+                    r.spot.element.removeAttribute('data-active-hotspot');
+                    r.spot.element.style.display='none';
+                    r.spot.element.style.opacity='0';
+                    r.spot.element.style.visibility='hidden';
+                  }
+                  r.labelEl.style.display='none';
+                  r.labelEl.dataset.visible='0';
+                }
+              });
+            });
+            requestAnimationFrame(frame);
+          }
+          requestAnimationFrame(frame);
+        }
+        // (legacy single-hotspot overlay code removed)
+
+      (async ()=>{
+        console.log('[multi-hotspot] init');
+        try {
+          await loadHotspotConfig();
+          if (building && currentFloorKey){
+            await loadFloor(building, currentFloorKey, start);
+          } else if (building && building !== 'single') {
+            const fallbackFloor = 'firstFloor';
+            currentFloorKey = fallbackFloor;
+            await loadFloor(building, fallbackFloor, start);
+          } else if(single){
+            const pano = new PANOLENS.ImagePanorama(single);
+            if (INITIAL_PANO_YAW_DEG !== 0) { pano.rotation.y = THREE.MathUtils.degToRad(INITIAL_PANO_YAW_DEG); }
+            viewer.add(pano);
+            // Single image mode: build hotspots immediately then show
+            prebuildAllHotspots = function(){}; // no-op reuse
+            const singleName = (()=>{ try { const u=new URL(pano.src); return decodeURIComponent(u.pathname.split('/').pop()||''); } catch { return ''; } })();
+            if(hotspotConfig){
+              const meta = resolveHotspotListForFilename(singleName, { withMeta: true });
+              const cfgList = meta && Array.isArray(meta.list) ? meta.list : [];
+              if(cfgList.length){
+                const runtimes = cfgList.map((c, index)=>createHotspotRuntime(pano,c, {
+                  filename: singleName,
+                  listRef: cfgList,
+                  index,
+                  scope: (meta && meta.scope) || null
+                }));
+                activeHotspotsByPanorama.set(pano.src, runtimes);
+              }
+            }
+            viewer.setPanorama(pano);
+            showPanoramaHotspots(pano);
+          } else {
+            document.body.innerText = 'Missing parameters';
+          }
+        } catch(e){ document.body.innerText = 'Viewer error: ' + (e && e.message ? e.message : e); }
+      })();
+    })();
+  </script>
+</body>
+</html>

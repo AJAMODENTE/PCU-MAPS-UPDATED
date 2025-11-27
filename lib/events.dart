@@ -1,10 +1,13 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:firebase_database/firebase_database.dart';
-import 'package:connectivity_plus/connectivity_plus.dart'; // Add this import for connectivity checking
-import 'dart:convert'; // Add this import for base64 decoding
-import 'dart:async'; // Add this import for Timer class
-import 'maps/campus_map.dart'; // Add import for navigation page
-import 'maps/campus_pois.dart'; // Import POIs for location checking
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'models/poi.dart' as campus_poi;
+import 'screens/offline_map_screen.dart';
 
 class EventsPage extends StatefulWidget {
   const EventsPage({super.key});
@@ -14,219 +17,845 @@ class EventsPage extends StatefulWidget {
 }
 
 class _EventsPageState extends State<EventsPage> {
+  static const String _eventsCacheKey = 'events_page_cache_v1';
+
   final DatabaseReference _eventsRef = FirebaseDatabase.instance.ref('events');
-  bool _isConnected = true; // Track connection status
-  final Connectivity _connectivity = Connectivity(); // Connectivity instance
-  
-  // Add search controller and search state variables
+  final Connectivity _connectivity = Connectivity();
   final TextEditingController _searchController = TextEditingController();
-  String _searchQuery = '';
+
+  StreamSubscription<DatabaseEvent>? _eventsSubscription;
+  StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
+  Timer? _statusTimer;
+
+  bool _isConnected = true;
+  bool _isLoadingInitial = true;
+  bool _isRefreshing = false;
+
+  Map<String, dynamic> _eventsData = {};
+  String? _eventsFingerprint;
   List<String> _allTags = [];
+  String _searchQuery = '';
   String? _selectedTag;
 
-  // Enhanced method to sanitize search input with better SQL injection protection
-  String _sanitizeSearchInput(String input) {
-    // Remove any HTML or script tags
-    final removedTags = input.replaceAll(RegExp(r'<[^>]*>'), '');
-    
-    // Remove SQL injection patterns
-    final noSqlInjection = _removeSqlInjectionPatterns(removedTags);
-    
-    // Remove special characters that could be used in injections
-    // Keep alphanumeric chars and some safe symbols for legitimate searches
-    final sanitized = noSqlInjection.replaceAll(RegExp(r'[^\w\s\-.,?!@#%&()\[\]:;]'), '');
-    
-    // Limit length to prevent DoS-type attacks with extremely long strings
-    return sanitized.length > 100 ? sanitized.substring(0, 100) : sanitized;
-  }
-  
-  // Helper method to remove common SQL injection patterns
-  String _removeSqlInjectionPatterns(String input) {
-    if (input.isEmpty) return input;
-    
-    // Convert to lowercase for case-insensitive matching
-    String lowerInput = input.toLowerCase();
-    
-    // List of SQL injection patterns to check
-    final injectionPatterns = [
-      // Common SQL keywords and operators
-      r'\bselect\b', r'\bfrom\b', r'\bwhere\b', r'\bdrop\b', r'\bdelete\b', 
-      r'\binsert\b', r'\bupdate\b', r'\bor\b', r'\band\b', r'\bunion\b', 
-      r'\bexec\b', r'\bexecute\b', r'\balter\b', r'\bcreate\b', r'\bdatabase\b',
-      
-      // Common SQL injection pattern fragments
-      r"'.*?=.*?'", r'".*?=.*?"', r'--', r'/\*', r'\*/', 
-      r'1\s*=\s*1', r"'\s*or\s*'", r'"\s*or\s*"', r"'\s*;\s*", r'"\s*;\s*'
-    ];
-    
-    if (injectionPatterns.any((pattern) => RegExp(pattern).hasMatch(lowerInput))) {
-      debugPrint('Potential SQL injection attempt detected');
-      
-      // Replace common SQL operators and keywords that might be used in injection
-      return input
-        .replaceAll(RegExp(r"'", caseSensitive: false), "")
-        .replaceAll(RegExp(r'"', caseSensitive: false), "")
-        .replaceAll(RegExp(r';', caseSensitive: false), "")
-        .replaceAll(RegExp(r'=', caseSensitive: false), "equals")
-        .replaceAll(RegExp(r'\bOR\b', caseSensitive: false), "")
-        .replaceAll(RegExp(r'\bAND\b', caseSensitive: false), "")
-        .replaceAll(RegExp(r'--', caseSensitive: false), "")
-        .replaceAll(RegExp(r'/\*|\*/', caseSensitive: false), "");
-    }
-    
-    return input;
-  }
+  String? _statusMessage;
+  Color? _statusColor;
+  IconData? _statusIcon;
+  bool _statusPersistent = false;
 
   @override
   void initState() {
     super.initState();
-    _checkConnectivity(); // Check connectivity when page loads
-    _loadAllTags(); // Load all available tags
+    _initializePage();
   }
 
   @override
   void dispose() {
-    _searchController.dispose(); // Dispose the controller
+    _statusTimer?.cancel();
+    _eventsSubscription?.cancel();
+    _connectivitySubscription?.cancel();
+    _searchController.dispose();
     super.dispose();
   }
 
-  // New method to load all tags from events
-  Future<void> _loadAllTags() async {
-    if (!_isConnected) return;
-    
-    try {
-      final snapshot = await _eventsRef.once();
-      final data = snapshot.snapshot.value as Map?;
-      
-      if (data != null) {
-        final Set<String> tagsSet = {};
-        
-        data.forEach((key, value) {
-          final event = value as Map;
-          final eventType = event['event_type']?.toString() ?? '';
-          if (eventType.isNotEmpty) {
-            tagsSet.add(eventType);
-          }
-        });
-        
+  Future<void> _initializePage() async {
+    await _loadCachedEvents();
+    final connected = await _checkConnectivity();
+
+    if (!mounted) {
+      return;
+    }
+
+    if (!connected) {
+      if (_isLoadingInitial) {
         setState(() {
-          _allTags = tagsSet.toList()..sort();
+          _isLoadingInitial = false;
+        });
+      }
+      _showOfflineBanner();
+    } else {
+      await _refreshEvents(showStatusOnSuccess: false);
+      _startLiveUpdates();
+    }
+
+    _connectivitySubscription =
+        _connectivity.onConnectivityChanged.listen(_handleConnectivityChange);
+  }
+
+  Future<bool> _checkConnectivity() async {
+    try {
+      final result = await _connectivity.checkConnectivity();
+      final statuses = _normalizeConnectivityResults(result);
+      final connected = statuses.any((status) => status != ConnectivityResult.none);
+
+      if (mounted) {
+        setState(() {
+          _isConnected = connected;
+        });
+      }
+
+      return connected;
+    } catch (e) {
+      debugPrint('Error checking connectivity: $e');
+      if (mounted) {
+        setState(() {
+          _isConnected = false;
+        });
+      }
+      return false;
+    }
+  }
+
+  Future<void> _loadCachedEvents() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final cachedPayload = prefs.getString(_eventsCacheKey);
+
+      if (cachedPayload == null) {
+        return;
+      }
+
+      final decoded = jsonDecode(cachedPayload);
+      if (decoded is Map) {
+        final normalized = Map<String, dynamic>.from(decoded);
+        final tags = _extractTags(normalized);
+
+        if (!mounted) {
+          return;
+        }
+
+        setState(() {
+          _eventsData = normalized;
+          _eventsFingerprint = cachedPayload;
+          _allTags = tags;
+          _isLoadingInitial = false;
         });
       }
     } catch (e) {
-      debugPrint('Error loading tags: $e');
+      debugPrint('Error loading cached events: $e');
     }
   }
 
-  // Check if the device is connected to the internet
-  Future<void> _checkConnectivity() async {
-    try {
-      var connectivityResult = await _connectivity.checkConnectivity();
+  Future<void> _handleConnectivityChange(List<ConnectivityResult> results) async {
+    final hasConnection = results.any((status) => status != ConnectivityResult.none);
+
+    if (!mounted) {
+      return;
+    }
+
+    if (hasConnection) {
+      final wasDisconnected = !_isConnected;
       setState(() {
-        _isConnected = connectivityResult != ConnectivityResult.none;
+        _isConnected = true;
       });
-    } catch (e) {
+
+      if (wasDisconnected) {
+        _clearStatusMessage();
+        _startLiveUpdates();
+        await _refreshEvents(showStatusOnSuccess: true);
+      }
+    } else {
       setState(() {
         _isConnected = false;
       });
-      debugPrint('Error checking connectivity: $e');
+      _stopLiveUpdates();
+      _showOfflineBanner();
     }
   }
 
-  // Method to refresh the page and check connectivity again
-  Future<void> _refreshPage() async {
-    await _checkConnectivity();
-    // This will trigger a rebuild which will fetch events if connected
-    setState(() {});
+  List<ConnectivityResult> _normalizeConnectivityResults(dynamic raw) {
+    if (raw is ConnectivityResult) {
+      return [raw];
+    }
+    if (raw is List<ConnectivityResult>) {
+      return raw;
+    }
+    return const [ConnectivityResult.none];
+  }
+
+  void _startLiveUpdates() {
+    _eventsSubscription?.cancel();
+    _eventsSubscription = _eventsRef.onValue.listen((event) async {
+      final raw = event.snapshot.value;
+      if (raw is Map) {
+        await _cacheEvents(Map<dynamic, dynamic>.from(raw), useSetState: true);
+      }
+    }, onError: (error) {
+      debugPrint('Live updates error: $error');
+    });
+  }
+
+  void _stopLiveUpdates() {
+    _eventsSubscription?.cancel();
+    _eventsSubscription = null;
+  }
+
+  Future<void> _cacheEvents(
+    Map<dynamic, dynamic> rawData, {
+    bool useSetState = false,
+  }) async {
+    final normalized = _normalizeEventsMap(rawData);
+    final encoded = jsonEncode(normalized);
+
+    if (_eventsFingerprint != encoded) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(_eventsCacheKey, encoded);
+      } catch (e) {
+        debugPrint('Error caching events: $e');
+      }
+    }
+
+    final tags = _extractTags(normalized);
+
+    if (!mounted) {
+      _eventsData = normalized;
+      _eventsFingerprint = encoded;
+      _allTags = tags;
+      return;
+    }
+
+    if (useSetState) {
+      setState(() {
+        _eventsData = normalized;
+        _eventsFingerprint = encoded;
+        _allTags = tags;
+        _isLoadingInitial = false;
+      });
+    } else {
+      _eventsData = normalized;
+      _eventsFingerprint = encoded;
+      _allTags = tags;
+    }
+  }
+
+  Future<void> _refreshEvents({bool showStatusOnSuccess = true}) async {
+    if (_isRefreshing) {
+      return;
+    }
+
+    if (!mounted) {
+      return;
+    }
+
+    if (!_isConnected) {
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      _showOfflineBanner();
+      return;
+    }
+
+    setState(() {
+      _isRefreshing = true;
+    });
+
+    try {
+      final snapshot = await _eventsRef.once();
+      final data = snapshot.snapshot.value as Map?;
+
+      if (data != null) {
+        await _cacheEvents(Map<dynamic, dynamic>.from(data), useSetState: true);
+        if (showStatusOnSuccess) {
+          _showEventsUpdatedBanner();
+        }
+      } else {
+        if (mounted) {
+          setState(() {
+            _eventsData = {};
+            _eventsFingerprint = null;
+            _allTags = [];
+          });
+        }
+      }
+    } catch (e) {
+      debugPrint('Error refreshing events: $e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isRefreshing = false;
+          _isLoadingInitial = false;
+        });
+      }
+    }
+  }
+
+  void _showOfflineBanner() {
+    _showStatus(
+      'Currently offline. Showing saved events.',
+      color: Colors.orange,
+      icon: Icons.wifi_off,
+      persistent: true,
+    );
+  }
+
+  void _showEventsUpdatedBanner() {
+    _showStatus(
+      'Events updated',
+      color: Colors.blue,
+      icon: Icons.check_circle_outline,
+    );
+  }
+
+  void _showStatus(
+    String message, {
+    Color? color,
+    IconData? icon,
+    Duration duration = const Duration(seconds: 4),
+    bool persistent = false,
+  }) {
+    _statusTimer?.cancel();
+
+    if (!mounted) {
+      return;
+    }
+
+    setState(() {
+      _statusMessage = message;
+      _statusColor = color;
+      _statusIcon = icon;
+      _statusPersistent = persistent;
+    });
+
+    if (!persistent) {
+      _statusTimer = Timer(duration, _clearStatusMessage);
+    }
+  }
+
+  void _clearStatusMessage() {
+    _statusTimer?.cancel();
+    _statusTimer = null;
+
+    if (!mounted) {
+      return;
+    }
+
+    setState(() {
+      _statusMessage = null;
+      _statusColor = null;
+      _statusIcon = null;
+      _statusPersistent = false;
+    });
+  }
+
+  // Enhanced method to sanitize search input with better SQL injection protection
+  String _sanitizeSearchInput(String input) {
+    final removedTags = input.replaceAll(RegExp(r'<[^>]*>'), '');
+    final noSqlInjection = _removeSqlInjectionPatterns(removedTags);
+    final sanitized =
+        noSqlInjection.replaceAll(RegExp(r'[^\w\s\-.,?!@#%&()\[\]:;]'), '');
+    return sanitized.length > 100 ? sanitized.substring(0, 100) : sanitized;
+  }
+
+  String _removeSqlInjectionPatterns(String input) {
+    if (input.isEmpty) return input;
+
+    final lowerInput = input.toLowerCase();
+
+    final injectionPatterns = [
+      r'\bselect\b',
+      r'\bfrom\b',
+      r'\bwhere\b',
+      r'\bdrop\b',
+      r'\bdelete\b',
+      r'\binsert\b',
+      r'\bupdate\b',
+      r'\bor\b',
+      r'\band\b',
+      r'\bunion\b',
+      r'\bexec\b',
+      r'\bexecute\b',
+      r'\balter\b',
+      r'\bcreate\b',
+      r'\bdatabase\b',
+      r"'.*?=.*?'",
+      r'".*?=.*?"',
+      r'--',
+      r'/\*',
+      r'\*/',
+      r'1\s*=\s*1',
+      r"'\s*or\s*'",
+      r'"\s*or\s*"',
+      r"'\s*;\s*",
+      r'"\s*;\s*',
+    ];
+
+    if (injectionPatterns.any((pattern) => RegExp(pattern).hasMatch(lowerInput))) {
+      debugPrint('Potential SQL injection attempt detected');
+      return input
+          .replaceAll(RegExp(r"'", caseSensitive: false), '')
+          .replaceAll(RegExp(r'"', caseSensitive: false), '')
+          .replaceAll(RegExp(r';', caseSensitive: false), '')
+          .replaceAll(RegExp(r'=', caseSensitive: false), 'equals')
+          .replaceAll(RegExp(r'\bOR\b', caseSensitive: false), '')
+          .replaceAll(RegExp(r'\bAND\b', caseSensitive: false), '')
+          .replaceAll(RegExp(r'--', caseSensitive: false), '')
+          .replaceAll(RegExp(r'/\*|\*/', caseSensitive: false), '');
+    }
+
+    return input;
+  }
+
+  Map<String, dynamic> _normalizeEventsMap(Map<dynamic, dynamic> rawData) {
+    final normalized = <String, dynamic>{};
+    rawData.forEach((key, value) {
+      if (key != null) {
+        normalized[key.toString()] = value;
+      }
+    });
+    return normalized;
+  }
+
+  List<String> _extractTags(Map<dynamic, dynamic> data) {
+    final tagsSet = <String>{};
+    data.forEach((_, value) {
+      if (value is Map) {
+        final eventType = value['event_type']?.toString() ?? '';
+        if (eventType.isNotEmpty) {
+          tagsSet.add(eventType);
+        }
+      }
+    });
+    final tags = tagsSet.toList()..sort();
+    return tags;
   }
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final searchBackground = isDark
+        ? colorScheme.surfaceContainerHighest.withOpacity(0.45)
+        : colorScheme.surfaceContainerHighest.withOpacity(0.9);
+    final hintColor = colorScheme.onSurface.withOpacity(0.6);
+    final textColor = colorScheme.onSurface;
+    final iconColor = colorScheme.onSurfaceVariant.withOpacity(isDark ? 0.9 : 0.7);
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: Colors.white,
-        leading: BackButton(), // Keep back button
-        title: TextField(
-          controller: _searchController,
-          decoration: InputDecoration(
-            hintText: 'Search events...',
-            border: InputBorder.none,
-            hintStyle: TextStyle(color: Colors.grey),
-            suffixIcon: _searchController.text.isNotEmpty 
-                ? IconButton(
-                    icon: Icon(Icons.clear),
-                    onPressed: () {
-                      setState(() {
-                        _searchController.clear();
-                        _searchQuery = '';
-                        _selectedTag = null;
-                      });
-                    },
-                  )
-                : null,
+        leading: BackButton(color: textColor.withOpacity(0.9)),
+        titleSpacing: 0,
+        title: Container(
+          decoration: BoxDecoration(
+            color: searchBackground,
+            borderRadius: BorderRadius.circular(24),
           ),
-          onChanged: (value) {
-            // Sanitize the input before setting the search query
-            setState(() {
-              _searchQuery = _sanitizeSearchInput(value);
-              
-              // If the value was sanitized to something different, update the controller
-              // to show the sanitized version (without triggering another onChanged)
-              if (_searchQuery != value) {
-                // Preserve cursor position
-                final currentPosition = _searchController.selection.baseOffset;
-                _searchController.value = TextEditingValue(
-                  text: _searchQuery,
-                  selection: TextSelection.collapsed(
-                    offset: currentPosition <= _searchQuery.length ? currentPosition : _searchQuery.length
-                  ),
-                );
-              }
-            });
-          },
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          alignment: Alignment.center,
+          child: TextField(
+            controller: _searchController,
+            style: TextStyle(color: textColor),
+            cursorColor: colorScheme.primary,
+            decoration: InputDecoration(
+              hintText: 'Search events...',
+              hintStyle: TextStyle(color: hintColor),
+              prefixIcon: Icon(Icons.search, color: iconColor),
+              border: InputBorder.none,
+              suffixIcon: _searchController.text.isNotEmpty
+                  ? IconButton(
+                      icon: Icon(Icons.clear, color: iconColor),
+                      onPressed: () {
+                        setState(() {
+                          _searchController.clear();
+                          _searchQuery = '';
+                          _selectedTag = null;
+                        });
+                      },
+                    )
+                  : null,
+            ),
+            onChanged: (value) {
+              setState(() {
+                _searchQuery = _sanitizeSearchInput(value);
+                if (_searchQuery != value) {
+                  final currentPosition =
+                      _searchController.selection.baseOffset.clamp(0, _searchQuery.length);
+                  _searchController.value = TextEditingValue(
+                    text: _searchQuery,
+                    selection: TextSelection.collapsed(offset: currentPosition),
+                  );
+                }
+              });
+            },
+          ),
         ),
         actions: [
-          // Add tag filter button
           IconButton(
-            icon: Icon(Icons.tag, color: _selectedTag != null ? Colors.blue : null),
-            onPressed: () {
-              _showTagFilterDialog();
-            },
+            icon: Icon(
+              Icons.filter_alt_outlined,
+              color: _selectedTag != null ? colorScheme.primary : textColor,
+            ),
+            onPressed: _showTagFilterDialog,
             tooltip: 'Filter by tags',
           ),
-          // Keep refresh button
           IconButton(
-            icon: const Icon(Icons.refresh),
+            icon: Icon(Icons.refresh, color: textColor),
             onPressed: () {
-              setState(() {
-                // This will trigger a rebuild to refresh the events
-                debugPrint('Manually refreshing events...');
-              });
+              _refreshEvents(showStatusOnSuccess: true);
             },
             tooltip: 'Refresh events',
           ),
         ],
       ),
-      body: _isConnected 
-        ? _buildEventsContent() 
-        : _buildNoConnectionMessage(),
+      body: Column(
+        children: [
+          _buildStatusBanner(),
+          Expanded(child: _buildBody()),
+        ],
+      ),
     );
   }
 
-  // Show dialog to select tag filter
+  Widget _buildStatusBanner() {
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 200),
+      child: _statusMessage == null
+          ? const SizedBox.shrink()
+          : Container(
+              key: ValueKey<String>(_statusMessage!),
+              width: double.infinity,
+              color: (_statusColor ?? Colors.blue).withOpacity(0.12),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: Row(
+                children: [
+                  if (_statusIcon != null)
+                    Icon(
+                      _statusIcon,
+                      color: _statusColor ?? Colors.blue,
+                      size: 18,
+                    ),
+                  if (_statusIcon != null) const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _statusMessage!,
+                      style: TextStyle(
+                        color: _statusColor ?? Colors.blue,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  if (!_statusPersistent)
+                    IconButton(
+                      icon: const Icon(Icons.close, size: 18),
+                      color: _statusColor ?? Colors.blue,
+                      onPressed: _clearStatusMessage,
+                      tooltip: 'Dismiss',
+                    ),
+                ],
+              ),
+            ),
+    );
+  }
+
+  Widget _buildBody() {
+    if (_isLoadingInitial && _eventsData.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    if (_eventsData.isEmpty && !_isConnected) {
+      return RefreshIndicator(
+        onRefresh: () => _refreshEvents(showStatusOnSuccess: true),
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: EdgeInsets.zero,
+          children: [
+            const SizedBox(height: 80),
+            _buildNoConnectionMessage(),
+          ],
+        ),
+      );
+    }
+
+    final filteredEvents = _filteredEventEntries();
+    return _buildEventsList(filteredEvents);
+  }
+
+  Widget _buildEventsList(
+    List<MapEntry<String, Map<String, dynamic>>> events,
+  ) {
+    if (events.isEmpty) {
+      final hasSearchFilter = _searchQuery.isNotEmpty || _selectedTag != null;
+      return RefreshIndicator(
+        onRefresh: () => _refreshEvents(showStatusOnSuccess: true),
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 80),
+          children: [
+            Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(
+                  Icons.event_busy,
+                  size: 64,
+                  color: Colors.grey,
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  hasSearchFilter
+                      ? 'No matching events found'
+                      : 'No upcoming or ongoing events',
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  hasSearchFilter
+                      ? 'Try different search terms or filters'
+                      : 'Check back later for new events',
+                  style: const TextStyle(color: Colors.grey),
+                  textAlign: TextAlign.center,
+                ),
+                if (hasSearchFilter)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 16),
+                    child: ElevatedButton(
+                      onPressed: () {
+                        setState(() {
+                          _searchController.clear();
+                          _searchQuery = '';
+                          _selectedTag = null;
+                        });
+                      },
+                      child: const Text('Clear Search'),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+
+    return RefreshIndicator(
+      onRefresh: () => _refreshEvents(showStatusOnSuccess: true),
+      child: ListView.builder(
+        physics: const AlwaysScrollableScrollPhysics(),
+        itemCount: events.length,
+        padding: const EdgeInsets.all(10),
+        itemBuilder: (context, index) {
+          final event = events[index].value;
+
+          final title = event['event_title'] ?? 'No Title';
+          final description = event['event_description'] ?? 'No Description';
+          final date = event['selected_date'] ?? 'No Date';
+          final startTime = event['start_time'] ?? '';
+          final endTime = event['end_time'] ?? '';
+          final eventType = event['event_type'] ?? 'Event';
+          final location = event['location'] ?? 'TBA';
+          final imageUrl = event['image_url'] ?? '';
+
+          String navigationTarget = location;
+          final poiCatalog = [...campus_poi.defaultPOIs];
+          final normalizedLocation = location.trim().toLowerCase();
+          campus_poi.POI? matchedPOI;
+
+          for (final poi in poiCatalog) {
+            if (poi.name.toLowerCase() == normalizedLocation) {
+              matchedPOI = poi;
+              break;
+            }
+          }
+
+          if (matchedPOI == null) {
+            for (final poi in poiCatalog) {
+              if (poi.id.toLowerCase() == normalizedLocation) {
+                matchedPOI = poi;
+                break;
+              }
+            }
+          }
+
+          if (matchedPOI == null) {
+            for (final poi in poiCatalog) {
+              final lowerName = poi.name.toLowerCase();
+              if (lowerName.contains(normalizedLocation) ||
+                  normalizedLocation.contains(lowerName)) {
+                matchedPOI = poi;
+                break;
+              }
+            }
+          }
+
+          if (matchedPOI != null) {
+            navigationTarget = matchedPOI.name;
+          }
+
+          final displayLocation = navigationTarget;
+          final timeRange =
+              startTime.isNotEmpty && endTime.isNotEmpty ? '$startTime - $endTime' : 'Time TBA';
+          final eventStatus = _getEventStatus(date, startTime, endTime);
+
+          return GestureDetector(
+            onTap: () async {
+              final shouldNavigate = await showDialog<bool>(
+                context: context,
+                builder: (context) {
+                  return AlertDialog(
+                    title: const Text('Navigate to location?'),
+                    content: Text(
+                      'Do you want to navigate to "$displayLocation" on the campus map?',
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.of(context).pop(false),
+                        child: const Text('Cancel'),
+                      ),
+                      ElevatedButton(
+                        onPressed: () => Navigator.of(context).pop(true),
+                        child: const Text('Navigate'),
+                      ),
+                    ],
+                  );
+                },
+              );
+
+              if (shouldNavigate == true) {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => OfflineMapScreen(
+                      initialPoi: matchedPOI,
+                      initialSearchQuery: matchedPOI == null ? displayLocation : null,
+                      autoStartNavigation: matchedPOI != null,
+                    ),
+                  ),
+                );
+              }
+            },
+            child: Card(
+              elevation: 4,
+              margin: const EdgeInsets.only(bottom: 20),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: double.infinity,
+                    height: 180,
+                    child: imageUrl.isNotEmpty
+                        ? _buildCorrectImageWidget(imageUrl, eventType)
+                        : Image.asset(
+                            'assets/default_image/pcuu.jpg',
+                            fit: BoxFit.cover,
+                            errorBuilder: (context, error, stackTrace) {
+                              return _buildPlaceholder(eventType);
+                            },
+                          ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.all(16.0),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                title,
+                                style: const TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            _buildEventStatusBadge(eventStatus),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.calendar_today,
+                              size: 16,
+                              color: Colors.blue,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              date,
+                              style: const TextStyle(color: Colors.black87),
+                            ),
+                            const SizedBox(width: 16),
+                            const Icon(
+                              Icons.access_time,
+                              size: 16,
+                              color: Colors.blue,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              timeRange,
+                              style: const TextStyle(color: Colors.black87),
+                            ),
+                          ],
+                        ),
+                        if (location.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.location_on,
+                                size: 16,
+                                color: Colors.blue,
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        displayLocation,
+                                        style:
+                                            const TextStyle(color: Colors.black87),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                    const Icon(
+                                      Icons.directions,
+                                      size: 16,
+                                      color: Colors.blue,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                        const SizedBox(height: 12),
+                        if (description.isNotEmpty)
+                          Text(
+                            description,
+                            style: const TextStyle(fontSize: 15),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   void _showTagFilterDialog() {
     showDialog(
       context: context,
       builder: (context) {
         return AlertDialog(
-          title: Text('Filter by Event Type'),
+          title: const Text('Filter by Event Type'),
           content: SizedBox(
             width: double.maxFinite,
             child: ListView(
               shrinkWrap: true,
               children: [
                 ListTile(
-                  title: Text('All Events'),
+                  title: const Text('All Events'),
                   selected: _selectedTag == null,
                   onTap: () {
                     setState(() {
@@ -235,30 +864,31 @@ class _EventsPageState extends State<EventsPage> {
                     Navigator.pop(context);
                   },
                 ),
-                ...(_allTags.map((tag) => ListTile(
-                  title: Text(tag),
-                  selected: _selectedTag == tag,
-                  trailing: Icon(
-                    _getIconForEventType(tag),
-                    color: _getColorForEventType(tag),
-                    size: 20,
+                ..._allTags.map(
+                  (tag) => ListTile(
+                    title: Text(tag),
+                    selected: _selectedTag == tag,
+                    trailing: Icon(
+                      _getIconForEventType(tag),
+                      color: _getColorForEventType(tag),
+                      size: 20,
+                    ),
+                    onTap: () {
+                      setState(() {
+                        _selectedTag = tag;
+                      });
+                      Navigator.pop(context);
+                    },
                   ),
-                  onTap: () {
-                    setState(() {
-                      _selectedTag = tag;
-                    });
-                    Navigator.pop(context);
-                  },
-                )).toList()),
+                ),
               ],
             ),
           ),
         );
-      }
+      },
     );
   }
 
-  // UI for when there is no internet connection
   Widget _buildNoConnectionMessage() {
     return Center(
       child: Padding(
@@ -291,7 +921,7 @@ class _EventsPageState extends State<EventsPage> {
             ),
             const SizedBox(height: 32),
             ElevatedButton.icon(
-              onPressed: _refreshPage,
+              onPressed: () => _refreshEvents(showStatusOnSuccess: true),
               icon: const Icon(Icons.refresh),
               label: const Text('Retry'),
               style: ElevatedButton.styleFrom(
@@ -304,281 +934,7 @@ class _EventsPageState extends State<EventsPage> {
     );
   }
 
-  // UI for displaying events when connected
-  Widget _buildEventsContent() {
-    return StreamBuilder<DatabaseEvent>(
-      stream: _eventsRef.onValue,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(child: CircularProgressIndicator());
-        }
-
-        if (snapshot.hasError) {
-          return Center(child: Text('Error: ${snapshot.error}'));
-        }
-
-        if (!snapshot.hasData || snapshot.data!.snapshot.value == null) {
-          return const Center(child: Text('No events found.'));
-        }
-
-        // Add current timestamp to force refresh of event statuses
-        final currentTime = DateTime.now();
-        debugPrint('Refreshing events status at: ${currentTime.toIso8601String()}');
-
-        final data = snapshot.data!.snapshot.value as Map;
-        final allEventsList = data.entries.toList();
-        
-        // Filter out past events - only show upcoming and ongoing events
-        var activeEventsList = allEventsList.where((entry) {
-          final event = entry.value as Map;
-          final eventStatus = _getEventStatus(
-            event['selected_date'] ?? '', 
-            event['start_time'] ?? '',
-            event['end_time'] ?? ''
-          );
-          return eventStatus != 'past'; // Filter out past events
-        }).toList();
-        
-        // Apply search filter if query is not empty
-        if (_searchQuery.isNotEmpty) {
-          activeEventsList = activeEventsList.where((entry) {
-            final event = entry.value as Map;
-            // Apply the same sanitization to our comparison to ensure consistency
-            final sanitizedQuery = _sanitizeSearchInput(_searchQuery).toLowerCase();
-            
-            // Make sure to treat all values as strings and handle potential nulls
-            final title = (event['event_title']?.toString() ?? '').toLowerCase();
-            final description = (event['event_description']?.toString() ?? '').toLowerCase();
-            final location = (event['location']?.toString() ?? '').toLowerCase();
-            
-            return title.contains(sanitizedQuery) || 
-                  description.contains(sanitizedQuery) ||
-                  location.contains(sanitizedQuery);
-          }).toList();
-        }
-        
-        // Apply tag filter if selected
-        if (_selectedTag != null) {
-          activeEventsList = activeEventsList.where((entry) {
-            final event = entry.value as Map;
-            final eventType = (event['event_type'] ?? '').toString();
-            return eventType == _selectedTag;
-          }).toList();
-        }
-        
-        // Sort events: Ongoing first, then upcoming, with nearest date/time first within each category
-        activeEventsList.sort((a, b) {
-          return _compareEvents(a.value as Map, b.value as Map);
-        });
-        
-        // Show message when no active events
-        if (activeEventsList.isEmpty) {
-          return Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Icon(
-                  Icons.event_busy,
-                  size: 64,
-                  color: Colors.grey,
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  _searchQuery.isNotEmpty || _selectedTag != null
-                      ? 'No matching events found'
-                      : 'No upcoming or ongoing events',
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  _searchQuery.isNotEmpty || _selectedTag != null
-                      ? 'Try different search terms or filters'
-                      : 'Check back later for new events',
-                  style: const TextStyle(color: Colors.grey),
-                ),
-                if (_searchQuery.isNotEmpty || _selectedTag != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 16),
-                    child: ElevatedButton(
-                      onPressed: () {
-                        setState(() {
-                          _searchController.clear();
-                          _searchQuery = '';
-                          _selectedTag = null;
-                        });
-                      },
-                      child: const Text('Clear Search'),
-                    ),
-                  ),
-              ],
-            ),
-          );
-        }
-
-        return ListView.builder(
-          itemCount: activeEventsList.length,
-          padding: const EdgeInsets.all(10),
-          itemBuilder: (context, index) {
-            final event = activeEventsList[index].value as Map;
-            
-            // Extract all event details
-            final title = event['event_title'] ?? 'No Title';
-            final description = event['event_description'] ?? 'No Description';
-            final date = event['selected_date'] ?? 'No Date';
-            final startTime = event['start_time'] ?? '';
-            final endTime = event['end_time'] ?? '';
-            final department = event['department'] ?? '';
-            final course = event['course'] ?? '';
-            final eventType = event['event_type'] ?? 'Event';
-            final location = event['location'] ?? 'TBA';
-            final imageUrl = event['image_url'] ?? '';
-            
-            // Extract building information - this is the key part for navigation
-            final buildingName = _extractBuildingName(location);
-            
-            // Format the time range
-            final timeRange = startTime.isNotEmpty && endTime.isNotEmpty
-                ? '$startTime - $endTime'
-                : 'Time TBA';
-
-            // Get event status (upcoming or ongoing)
-            final eventStatus = _getEventStatus(date, startTime, endTime);
-            
-            // Make the whole card clickable
-            return GestureDetector(
-              onTap: () {
-                // Navigate to the map with this location
-                _navigateToEventLocation(location);
-              },
-              child: Card(
-                elevation: 4,
-                margin: const EdgeInsets.only(bottom: 20),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                clipBehavior: Clip.antiAlias, // Ensures the image doesn't overflow
-                child: Stack(
-                  children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Removed the event header section containing department icon and event type
-
-                        // Handle different image formats more robustly
-                        // Changed this part to use the default image when no image URL is present
-                        SizedBox(
-                          width: double.infinity,
-                          height: 180,
-                          child: imageUrl.isNotEmpty 
-                              ? _buildCorrectImageWidget(imageUrl, eventType) 
-                              : Image.asset(
-                                  'assets/default_image/pcuu.jpg',
-                                  fit: BoxFit.cover,
-                                  errorBuilder: (context, error, stackTrace) {
-                                    // Fallback to placeholder when the default image also fails
-                                    return _buildPlaceholder(eventType);
-                                  },
-                                ),
-                        ),
-                        
-                        // Event title and description
-                        Padding(
-                          padding: const EdgeInsets.all(16.0),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              // Event title with status label
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      title,
-                                      style: const TextStyle(
-                                        fontSize: 20,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  _buildEventStatusBadge(eventStatus),
-                                ],
-                              ),
-                              
-                              const SizedBox(height: 8),
-                              
-                              // Event metadata in a more compact format
-                              Row(
-                                children: [
-                                  const Icon(Icons.calendar_today, size: 16, color: Colors.blue),
-                                  const SizedBox(width: 6),
-                                  Text(date, style: const TextStyle(color: Colors.black87)),
-                                  const SizedBox(width: 16),
-                                  const Icon(Icons.access_time, size: 16, color: Colors.blue),
-                                  const SizedBox(width: 6),
-                                  Text(timeRange, style: const TextStyle(color: Colors.black87)),
-                                ],
-                              ),
-                              
-                              if (location.isNotEmpty) ...[
-                                const SizedBox(height: 4),
-                                Row(
-                                  children: [
-                                    const Icon(Icons.location_on, size: 16, color: Colors.blue),
-                                    const SizedBox(width: 6),
-                                    Expanded(
-                                      child: Row(
-                                        children: [
-                                          Expanded(
-                                            child: Text(
-                                              location,
-                                              style: const TextStyle(color: Colors.black87),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                          ),
-                                          if (buildingName.isNotEmpty)
-                                            const Icon(
-                                              Icons.directions,
-                                              size: 16,
-                                              color: Colors.blue,
-                                            ),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                              
-                              const SizedBox(height: 12),
-                              
-                              // Event description
-                              if (description.isNotEmpty)
-                                Text(
-                                  description,
-                                  style: const TextStyle(fontSize: 15),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
-  }
-  
-  // Add this new helper method to handle different image formats
   Widget _buildCorrectImageWidget(String imageUrl, String eventType) {
-    // Handle base64 encoded images
     if (imageUrl.startsWith('data:image')) {
       try {
         final commaIndex = imageUrl.indexOf(',');
@@ -587,61 +943,41 @@ class _EventsPageState extends State<EventsPage> {
           return Image.memory(
             base64Decode(base64String),
             fit: BoxFit.cover,
-            errorBuilder: (context, error, stackTrace) {
-              // Silent error - just show placeholder
-              return _buildPlaceholder(eventType);
-            },
+            errorBuilder: (context, error, stackTrace) => _buildPlaceholder(eventType),
           );
         }
-      } catch (e) {
-        // Silent error - just show placeholder
+      } catch (_) {
         return _buildPlaceholder(eventType);
       }
     }
-    
-    // Handle normal URLs
+
     if (imageUrl.startsWith('http://') || imageUrl.startsWith('https://')) {
       return Image.network(
         imageUrl,
         fit: BoxFit.cover,
-        errorBuilder: (context, error, stackTrace) {
-          // Silent error - just show placeholder
-          return _buildPlaceholder(eventType);
-        },
+        errorBuilder: (context, error, stackTrace) => _buildPlaceholder(eventType),
       );
     }
-    
-    // For asset paths, try to load directly
+
     if (imageUrl.startsWith('assets/')) {
       return Image.asset(
         imageUrl,
         fit: BoxFit.cover,
-        errorBuilder: (context, error, stackTrace) {
-          // Fall back to default image if the specified asset doesn't exist
-          return Image.asset(
-            'assets/default_image/pcuu.jpg',
-            fit: BoxFit.cover,
-            errorBuilder: (context, error, stackTrace) {
-              // If default also fails, use placeholder
-              return _buildPlaceholder(eventType);
-            },
-          );
-        },
+        errorBuilder: (context, error, stackTrace) => Image.asset(
+          'assets/default_image/pcuu.jpg',
+          fit: BoxFit.cover,
+          errorBuilder: (context, error, stackTrace) => _buildPlaceholder(eventType),
+        ),
       );
     }
-    
-    // For all other cases, use the default image
+
     return Image.asset(
       'assets/default_image/pcuu.jpg',
       fit: BoxFit.cover,
-      errorBuilder: (context, error, stackTrace) {
-        // If default image fails, show placeholder
-        return _buildPlaceholder(eventType);
-      },
+      errorBuilder: (context, error, stackTrace) => _buildPlaceholder(eventType),
     );
   }
-  
-  // Simple method to create a placeholder with the event type icon
+
   Widget _buildPlaceholder(String eventType) {
     return Container(
       width: double.infinity,
@@ -657,16 +993,15 @@ class _EventsPageState extends State<EventsPage> {
     );
   }
 
-  // New method to build event status badge
   Widget _buildEventStatusBadge(String status) {
-    Color badgeColor;
-    String label;
-    IconData icon;
-    
+    late final Color badgeColor;
+    late final String label;
+    late final IconData icon;
+
     switch (status) {
       case 'upcoming':
         badgeColor = Colors.blue;
-        label = 'Incoming'; // Changed from "Upcoming" to "Incoming"
+        label = 'Incoming';
         icon = Icons.update;
         break;
       case 'ongoing':
@@ -675,9 +1010,9 @@ class _EventsPageState extends State<EventsPage> {
         icon = Icons.sync;
         break;
       default:
-        return const SizedBox.shrink(); // No badge for past events
+        return const SizedBox.shrink();
     }
-    
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
@@ -702,124 +1037,82 @@ class _EventsPageState extends State<EventsPage> {
       ),
     );
   }
-  
-  // Improved getEventStatus method with more detailed debugging
+
   String _getEventStatus(String dateStr, String startTimeStr, String endTimeStr) {
     try {
       final now = DateTime.now();
-      debugPrint('Current time: ${now.toString()}');
-      
-      // Return early if we don't have all required information
+
       if (dateStr.isEmpty || startTimeStr.isEmpty || endTimeStr.isEmpty) {
-        debugPrint('Missing required event information');
-        return 'upcoming'; 
+        return 'upcoming';
       }
-      
-      // Handle multiple date formats (MM/DD/YYYY or YYYY-MM-DD)
-      DateTime eventDate;
+
+      DateTime? eventDate;
       if (dateStr.contains('/')) {
-        // Parse MM/DD/YYYY format
-        final dateParts = dateStr.split('/');
-        if (dateParts.length != 3) {
-          debugPrint('Invalid date format with slashes: $dateStr');
-          return 'upcoming';
+        final parts = dateStr.split('/');
+        if (parts.length == 3) {
+          eventDate = DateTime(int.parse(parts[2]), int.parse(parts[0]), int.parse(parts[1]));
         }
-        
-        eventDate = DateTime(
-          int.parse(dateParts[2]),    // Year
-          int.parse(dateParts[0]),    // Month
-          int.parse(dateParts[1]),    // Day
-        );
       } else if (dateStr.contains('-')) {
-        // Parse YYYY-MM-DD format
-        final dateParts = dateStr.split('-');
-        if (dateParts.length != 3) {
-          debugPrint('Invalid date format with hyphens: $dateStr');
-          return 'upcoming';
+        final parts = dateStr.split('-');
+        if (parts.length == 3) {
+          eventDate = DateTime(int.parse(parts[0]), int.parse(parts[1]), int.parse(parts[2]));
         }
-        
-        eventDate = DateTime(
-          int.parse(dateParts[0]),    // Year
-          int.parse(dateParts[1]),    // Month
-          int.parse(dateParts[2]),    // Day
-        );
-      } else {
-        debugPrint('Unrecognized date format: $dateStr');
+      }
+
+      if (eventDate == null) {
         return 'upcoming';
       }
-      
-      debugPrint('Parsed event date: ${eventDate.toString()}');
-      
-      // Parse start time and end time
-      DateTime? eventStartTime = _parseTimeString(startTimeStr, eventDate);
-      if (eventStartTime == null) {
-        debugPrint('Could not parse start time: $startTimeStr');
+
+      final eventStartTime = _parseTimeString(startTimeStr, eventDate);
+      final eventEndTime = _parseTimeString(endTimeStr, eventDate);
+
+      if (eventStartTime == null || eventEndTime == null) {
         return 'upcoming';
       }
-      
-      DateTime? eventEndTime = _parseTimeString(endTimeStr, eventDate);
-      if (eventEndTime == null) {
-        debugPrint('Could not parse end time: $endTimeStr');
-        return 'upcoming';
-      }
-      
-      debugPrint('Event time range: $eventStartTime - $eventEndTime');
-      
-      // Determine event status
+
       if (now.isBefore(eventStartTime)) {
-        debugPrint('Event status: INCOMING (future event)');
         return 'upcoming';
-      } else if (now.isAfter(eventStartTime) && now.isBefore(eventEndTime)) {
-        debugPrint('Event status: ONGOING (happening now)');
-        return 'ongoing';
-      } else {
-        debugPrint('Event status: PAST (already ended)');
-        return 'past';
       }
+      if (now.isAfter(eventStartTime) && now.isBefore(eventEndTime)) {
+        return 'ongoing';
+      }
+      return 'past';
     } catch (e) {
       debugPrint('Error determining event status: $e');
       return 'upcoming';
     }
   }
-  
-  // Helper method to parse time strings like "9:00 AM" or "2:30 PM"
+
   DateTime? _parseTimeString(String timeStr, DateTime date) {
-    // Format like "9:00 AM" or "2:30 PM"
     final standardTimeRegExp = RegExp(r'(\d{1,2}):(\d{2})\s*(AM|PM)', caseSensitive: false);
-    
-    // Try standard 12-hour format first
     final match = standardTimeRegExp.firstMatch(timeStr);
-    
+
     if (match != null) {
       var hour = int.parse(match.group(1)!);
       final minute = int.parse(match.group(2)!);
       final period = match.group(3)!.toUpperCase();
-      
-      // Convert to 24-hour format
+
       if (period == 'PM' && hour < 12) {
         hour += 12;
       } else if (period == 'AM' && hour == 12) {
         hour = 0;
       }
-      
+
       return DateTime(date.year, date.month, date.day, hour, minute);
     }
-    
-    // Try 24-hour format as fallback (e.g., "14:30")
+
     final militaryTimeRegExp = RegExp(r'(\d{1,2}):(\d{2})');
     final militaryMatch = militaryTimeRegExp.firstMatch(timeStr);
-    
+
     if (militaryMatch != null) {
       final hour = int.parse(militaryMatch.group(1)!);
       final minute = int.parse(militaryMatch.group(2)!);
       return DateTime(date.year, date.month, date.day, hour, minute);
     }
-    
-    // Could not parse time
+
     return null;
   }
 
-  // Helper method to get color based on event type
   Color _getColorForEventType(String eventType) {
     final normalizedType = eventType.toLowerCase();
 
@@ -835,11 +1128,9 @@ class _EventsPageState extends State<EventsPage> {
       return Colors.red;
     }
 
-    // Default color
     return Colors.teal;
   }
 
-  // Helper method to get icon based on event type
   IconData _getIconForEventType(String eventType) {
     final normalizedType = eventType.toLowerCase();
 
@@ -855,315 +1146,129 @@ class _EventsPageState extends State<EventsPage> {
       return Icons.meeting_room;
     }
 
-    // Default icon
     return Icons.event;
   }
 
-  // Helper method to get initials from a string
-  String _getInitials(String text) {
-    if (text.isEmpty) return '?';
+  List<MapEntry<String, Map<String, dynamic>>> _filteredEventEntries() {
+    final entries = _eventsData.entries
+        .where((entry) => entry.value is Map)
+        .map(
+          (entry) => MapEntry(
+            entry.key,
+            Map<String, dynamic>.from(entry.value as Map),
+          ),
+        )
+        .toList();
 
-    final words = text.split(' ');
-    if (words.length >= 2) {
-      return '${words[0][0]}${words[1][0]}';
-    } else if (words.length == 1 && words[0].isNotEmpty) {
-      return words[0][0];
+    var activeEvents = entries.where((entry) {
+      final event = entry.value;
+      final status = _getEventStatus(
+        event['selected_date'] ?? '',
+        event['start_time'] ?? '',
+        event['end_time'] ?? '',
+      );
+      return status != 'past';
+    }).toList();
+
+    if (_searchQuery.isNotEmpty) {
+      final sanitizedQuery = _sanitizeSearchInput(_searchQuery).toLowerCase();
+      activeEvents = activeEvents.where((entry) {
+        final event = entry.value;
+        final title = (event['event_title']?.toString() ?? '').toLowerCase();
+        final description = (event['event_description']?.toString() ?? '').toLowerCase();
+        final location = (event['location']?.toString() ?? '').toLowerCase();
+        return title.contains(sanitizedQuery) ||
+            description.contains(sanitizedQuery) ||
+            location.contains(sanitizedQuery);
+      }).toList();
     }
 
-    return '?';
-  }
-
-  // Helper method to get color based on department
-  Color _getColorForDepartment(String department) {
-    final normalizedDept = department.toLowerCase();
-
-    if (normalizedDept.contains('cot') || normalizedDept.contains('technology')) {
-      return Colors.blue;
-    } else if (normalizedDept.contains('cob') || normalizedDept.contains('business')) {
-      return Colors.green;
-    } else if (normalizedDept.contains('coe') || normalizedDept.contains('education')) {
-      return Colors.purple;
-    } else if (normalizedDept.contains('cas') || normalizedDept.contains('arts')) {
-      return Colors.orange;
+    if (_selectedTag != null) {
+      activeEvents = activeEvents.where((entry) {
+        final event = entry.value;
+        final eventType = (event['event_type'] ?? '').toString();
+        return eventType == _selectedTag;
+      }).toList();
     }
 
-    // Default color
-    return Colors.teal;
+    activeEvents.sort((a, b) => _compareEvents(a.value, b.value));
+
+    return activeEvents;
   }
-  
-  // New method to sort events by status and date
+
   int _compareEvents(Map<dynamic, dynamic> eventA, Map<dynamic, dynamic> eventB) {
-    // Get status for both events
     final statusA = _getEventStatus(
-      eventA['selected_date'] ?? '', 
+      eventA['selected_date'] ?? '',
       eventA['start_time'] ?? '',
-      eventA['end_time'] ?? ''
+      eventA['end_time'] ?? '',
     );
-    
     final statusB = _getEventStatus(
-      eventB['selected_date'] ?? '', 
+      eventB['selected_date'] ?? '',
       eventB['start_time'] ?? '',
-      eventB['end_time'] ?? ''
+      eventB['end_time'] ?? '',
     );
-    
-    // If statuses differ, ongoing comes before upcoming
+
     if (statusA != statusB) {
       if (statusA == 'ongoing') return -1;
       if (statusB == 'ongoing') return 1;
-      return 0; // Should not happen as we filter out past events
+      return statusA.compareTo(statusB);
     }
-    
+
     try {
-      // Parse dates for both events
       final dateA = _parseEventDate(eventA['selected_date'] ?? '');
       final dateB = _parseEventDate(eventB['selected_date'] ?? '');
-      
-      // If dates are different, sort by earliest date first
+
       if (dateA != null && dateB != null) {
-        final dateCompare = dateA.compareTo(dateB);
-        if (dateCompare != 0) {
-          return dateCompare;
+        final dateComparison = dateA.compareTo(dateB);
+        if (dateComparison != 0) {
+          return dateComparison;
         }
       }
-      
-      // If we get here, events are on the same day or have unparseable dates
-      
-      // For events on the same day, compare start times
-      final startTimeA = _parseTimeString(eventA['start_time'] ?? '', dateA ?? DateTime.now());
-      final startTimeB = _parseTimeString(eventB['start_time'] ?? '', dateB ?? DateTime.now());
-      
+
+      final effectiveDate = dateA ?? dateB ?? DateTime.now();
+      final startTimeA = _parseTimeString(eventA['start_time'] ?? '', effectiveDate);
+      final startTimeB = _parseTimeString(eventB['start_time'] ?? '', effectiveDate);
+
       if (startTimeA != null && startTimeB != null) {
-        final startCompare = startTimeA.compareTo(startTimeB);
-        if (startCompare != 0) {
-          return startCompare; // Earlier start time comes first
+        final startComparison = startTimeA.compareTo(startTimeB);
+        if (startComparison != 0) {
+          return startComparison;
         }
       }
-      
-      // If start times are the same, compare end times (earlier ending first)
-      final endTimeA = _parseTimeString(eventA['end_time'] ?? '', dateA ?? DateTime.now());
-      final endTimeB = _parseTimeString(eventB['end_time'] ?? '', dateB ?? DateTime.now());
-      
+
+      final endTimeA = _parseTimeString(eventA['end_time'] ?? '', effectiveDate);
+      final endTimeB = _parseTimeString(eventB['end_time'] ?? '', effectiveDate);
+
       if (endTimeA != null && endTimeB != null) {
-        return endTimeA.compareTo(endTimeB); // Earlier end time comes first
+        return endTimeA.compareTo(endTimeB);
       }
-      
-      // If we can't determine order by time, keep original order
-      return 0;
     } catch (e) {
-      debugPrint('Error comparing event dates: $e');
-      return 0;
+      debugPrint('Error comparing events: $e');
     }
+
+    return 0;
   }
-  
-  // Helper method to parse only the date portion without time
+
   DateTime? _parseEventDate(String dateStr) {
-    if (dateStr.isEmpty) return null;
-    
+    if (dateStr.isEmpty) {
+      return null;
+    }
+
     try {
       if (dateStr.contains('/')) {
-        // Parse MM/DD/YYYY format
-        final dateParts = dateStr.split('/');
-        if (dateParts.length != 3) return null;
-        
-        return DateTime(
-          int.parse(dateParts[2]),    // Year
-          int.parse(dateParts[0]),    // Month
-          int.parse(dateParts[1]),    // Day
-        );
+        final parts = dateStr.split('/');
+        if (parts.length != 3) return null;
+        return DateTime(int.parse(parts[2]), int.parse(parts[0]), int.parse(parts[1]));
       } else if (dateStr.contains('-')) {
-        // Parse YYYY-MM-DD format
-        final dateParts = dateStr.split('-');
-        if (dateParts.length != 3) return null;
-        
-        return DateTime(
-          int.parse(dateParts[0]),    // Year
-          int.parse(dateParts[1]),    // Month
-          int.parse(dateParts[2]),    // Day
-        );
-      } 
+        final parts = dateStr.split('-');
+        if (parts.length != 3) return null;
+        return DateTime(int.parse(parts[0]), int.parse(parts[1]), int.parse(parts[2]));
+      }
     } catch (e) {
       debugPrint('Error parsing date: $e');
     }
-    
+
     return null;
   }
 
-  // Helper method to parse event date and time into DateTime object
-  DateTime? _parseEventDateTime(String dateStr, String timeStr) {
-    try {
-      // Handle multiple date formats (MM/DD/YYYY or YYYY-MM-DD)
-      DateTime eventDate;
-      if (dateStr.isEmpty) return null;
-      
-      if (dateStr.contains('/')) {
-        // Parse MM/DD/YYYY format
-        final dateParts = dateStr.split('/');
-        if (dateParts.length != 3) return null;
-        
-        eventDate = DateTime(
-          int.parse(dateParts[2]),    // Year
-          int.parse(dateParts[0]),    // Month
-          int.parse(dateParts[1]),    // Day
-        );
-      } else if (dateStr.contains('-')) {
-        // Parse YYYY-MM-DD format
-        final dateParts = dateStr.split('-');
-        if (dateParts.length != 3) return null;
-        
-        eventDate = DateTime(
-          int.parse(dateParts[0]),    // Year
-          int.parse(dateParts[1]),    // Month
-          int.parse(dateParts[2]),    // Day
-        );
-      } else {
-        return null;
-      }
-      
-      // Parse time if provided
-      if (timeStr.isNotEmpty) {
-        final parsedTime = _parseTimeString(timeStr, eventDate);
-        if (parsedTime != null) {
-          return parsedTime;
-        }
-      }
-      
-      // If time couldn't be parsed, just use the date
-      return eventDate;
-    } catch (e) {
-      debugPrint('Error parsing event date/time: $e');
-      return null;
-    }
-  }
-
-  // Method to extract building name from location string
-  String _extractBuildingName(String location) {
-    if (location.isEmpty) {
-      return '';
-    }
-    
-    // Make a direct check for exact matches first
-    for (final poi in campusPOIs) {
-      if (location.trim().toLowerCase() == poi['name'].toString().toLowerCase()) {
-        debugPrint('Found EXACT match: ${poi['name']}');
-        return poi['name'].toString();
-      }
-    }
-    
-    // Create a priority-ordered list of buildings to check with stricter matching
-    final buildingPriorities = [
-      'College Building',
-      'New Academic Building',
-      'Junior Highschool Building',
-      'Senior Highschool Building', 
-      'GSO Office',
-      'Gymnasium',
-      'College of HRM',
-      'Elementary Building'
-    ];
-    
-    // Check for strict exact matches against our priority list
-    for (final building in buildingPriorities) {
-      // Add word boundary check to avoid "College Building" matching with "College Building Parking"
-      final pattern = RegExp('\\b${RegExp.escape(building.toLowerCase())}\\b');
-      if (pattern.hasMatch(location.toLowerCase())) {
-        debugPrint('Found strict match with word boundaries: $building');
-        return building;
-      }
-    }
-    
-    // Only if we didn't find any strict matches, try with additional backup matches
-    for (final building in buildingPriorities) {
-      if (location.toLowerCase() == building.toLowerCase()) {
-        debugPrint('Found exact match: $building');
-        return building;
-      }
-    }
-
-    // Final fallback: Look at each POI and check for the most specific match
-    Map<String, dynamic>? bestMatch;
-    int longestMatch = 0;
-    
-    for (final poi in campusPOIs) {
-      final poiName = poi['name'].toString();
-      final poiCategory = poi['category'].toString();
-      
-      // Only consider Buildings and Offices
-      if (poiCategory == 'Building' || poiCategory == 'Office') {
-        // Check if location contains this POI name
-        if (location.toLowerCase().contains(poiName.toLowerCase())) {
-          // Take the longest match (most specific)
-          if (poiName.length > longestMatch) {
-            longestMatch = poiName.length;
-            bestMatch = poi;
-          }
-        }
-      }
-    }
-    
-    if (bestMatch != null) {
-      debugPrint('Found best partial match: ${bestMatch['name']}');
-      return bestMatch['name'].toString();
-    }
-    
-    return '';
-  }
-
-  // Method to navigate to a building in the campus map
-  void _navigateToBuilding(String buildingName) {
-    // Navigate to campus map with the building name as a parameter
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => CampusMap(
-          destinationBuilding: buildingName,
-          startNavigation: true,
-        ),
-      ),
-    );
-  }
-  
-  // New helper method to navigate to an event location
-  void _navigateToEventLocation(String location) {
-    // Special case for "College Building" to ensure it doesn't match "College Building Parking"
-    if (location.toLowerCase() == "college building".toLowerCase() || 
-        location.toLowerCase() == "the college building".toLowerCase()) {
-      debugPrint('SPECIAL CASE: Navigating directly to College Building');
-      
-      // Direct navigation to College Building
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (context) => CampusMap(
-            destinationBuilding: "College Building",
-            startNavigation: true,
-          ),
-        ),
-      );
-      return;
-    }
-    
-    // Regular processing for other buildings
-    final buildingName = _extractBuildingName(location);
-    
-    if (buildingName.isNotEmpty) {
-      debugPrint('Navigating to building: $buildingName');
-      
-      // Navigate to the map with this building name - it will use the same routing system
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (context) => CampusMap(
-            destinationBuilding: buildingName,
-            startNavigation: true,
-          ),
-        ),
-      );
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('No recognized location in this event'),
-        ),
-      );
-    }
-  }
 }

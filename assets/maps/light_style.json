@@ -1,0 +1,91 @@
+{
+  "version": 8,
+  "name": "Altatierra Offline Map (Light)",
+  "sources": {
+    "altatierra": {
+      "type": "vector",
+      "url": "mbtiles://pcu.mbtiles"
+    }
+  },
+  "sprite": "",
+  "glyphs": "asset://fonts/{fontstack}/{range}.pbf",
+  "layers": [
+    {
+      "id": "background",
+      "type": "background",
+      "paint": { "background-color": "#f8f8f8" }
+    },
+    {
+      "id": "water",
+      "type": "fill",
+      "source": "altatierra",
+      "source-layer": "water",
+      "paint": { "fill-color": "#a0c8f0" }
+    },
+    {
+      "id": "landuse",
+      "type": "fill",
+      "source": "altatierra",
+      "source-layer": "landuse",
+      "paint": { "fill-color": "#e0e0e0" }
+    },
+    {
+      "id": "transportation",
+      "type": "line",
+      "source": "altatierra",
+      "source-layer": "transportation",
+      "paint": {
+        "line-color": "#cccccc",
+        "line-width": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          12,
+          1.5,
+          16,
+          4
+        ]
+      }
+    },
+    {
+      "id": "building",
+      "type": "fill",
+      "source": "altatierra",
+      "source-layer": "building",
+      "paint": {
+        "fill-color": "#0099ff",
+        "fill-outline-color": "#000000"
+      }
+    },
+    {
+      "id": "building-3d",
+      "type": "fill-extrusion",
+      "source": "altatierra",
+      "source-layer": "building",
+      "minzoom": 15,
+      "paint": {
+        "fill-extrusion-color": "#0099ff",
+        "fill-extrusion-height": ["get", "render_height"],
+        "fill-extrusion-base": ["get", "render_min_height"],
+        "fill-extrusion-opacity": 0.9
+      }
+    },
+    {
+      "id": "place-names",
+      "type": "symbol",
+      "source": "altatierra",
+      "source-layer": "place",
+      "layout": {
+        "text-field": "{name}",
+        "text-size": 14,
+        "text-font": ["Open Sans Regular"],
+        "text-anchor": "center"
+      },
+      "paint": {
+        "text-color": "#111111",
+        "text-halo-color": "#ffffff",
+        "text-halo-width": 2
+      }
+    }
+  ]
+}

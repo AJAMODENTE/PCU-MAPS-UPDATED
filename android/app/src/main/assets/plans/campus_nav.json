@@ -1,0 +1,839 @@
+[
+  {
+    "destination": "College Building 104",
+    "correct_qr": "qr_college_building_first_floor",
+    "route_file": "cb104 library.json"
+  },
+  {
+    "destination": "College Building 105",
+    "correct_qr": "qr_college_building_first_floor",
+    "route_file": "cb105.json"
+  },
+  {
+    "destination": "College Building 106",
+    "correct_qr": "qr_college_building_first_floor",
+    "route_file": "cb106.json"
+  },
+  {
+    "destination": "College Building 107",
+    "correct_qr": "qr_college_building_first_floor",
+    "route_file": "cb107.json"
+  },
+  {
+    "destination": "College Building Room 108 Guidance",
+    "correct_qr": "qr_college_building_first_floor",
+    "route_file": "cb108.json"
+  },
+  {
+    "destination": "College Building 109",
+    "correct_qr": "qr_college_building_first_floor",
+    "route_file": "cb109.json"
+  },
+  {
+    "destination": "College Building 110",
+    "correct_qr": "qr_college_building_first_floor",
+    "route_file": "cb110.json"
+  },
+  {
+    "destination": "College Building 201",
+    "correct_qr": "qr_college_building_second_floor",
+    "route_file": "cb201.json"
+  },
+  {
+    "destination": "College Building 202",
+    "correct_qr": "qr_college_building_second_floor",
+    "route_file": "cb202.json"
+  },
+  {
+    "destination": "College Building 203",
+    "correct_qr": "qr_college_building_second_floor",
+    "route_file": "cb203.json"
+  },
+  {
+    "destination": "College Building 204",
+    "correct_qr": "qr_college_building_second_floor",
+    "route_file": "cb204.json"
+  },
+  {
+    "destination": "College Building 205",
+    "correct_qr": "qr_college_building_second_floor",
+    "route_file": "cb205.json"
+  },
+  {
+    "destination": "College Building 206",
+    "correct_qr": "qr_college_building_second_floor",
+    "route_file": "cb206.json"
+  },
+  {
+    "destination": "College Building 207",
+    "correct_qr": "qr_college_building_second_floor",
+    "route_file": "cb207.json"
+  },
+  {
+    "destination": "College Building 208",
+    "correct_qr": "qr_college_building_second_floor",
+    "route_file": "cb208.json"
+  },
+  {
+    "destination": "College Building 209",
+    "correct_qr": "qr_college_building_second_floor",
+    "route_file": "cb209.json"
+  },
+  {
+    "destination": "College Building 210",
+    "correct_qr": "qr_college_building_second_floor",
+    "route_file": "cb210.json"
+  },
+  {
+    "destination": "College Building 302",
+    "correct_qr": "qr_college_building_third_floor",
+    "route_file": "cb302.json"
+  },
+  {
+    "destination": "College Building 306",
+    "correct_qr": "qr_college_building_third_floor",
+    "route_file": "cb306.json"
+  },
+  {
+    "destination": "College Building 307",
+    "correct_qr": "qr_college_building_third_floor",
+    "route_file": "cb307.json"
+  },
+  {
+    "destination": "College Building 308",
+    "correct_qr": "qr_college_building_third_floor",
+    "route_file": "cb308.json"
+  },
+  {
+    "destination": "College Building 309",
+    "correct_qr": "qr_college_building_third_floor",
+    "route_file": "cb309.json"
+  },
+  {
+    "destination": "College Building Guidance Office Testing Room",
+    "correct_qr": "qr_college_building_first_floor",
+    "route_file": "cb107.json"
+  },
+  {
+    "destination": "New Academic Building 001",
+    "correct_qr": "nab1_underground_floor_middle",
+    "route_file": "nab001.json"
+  },
+  {
+    "destination": "New Academic Building 002",
+    "correct_qr": "nab1_underground_floor_middle",
+    "route_file": "nab002.json"
+  },
+  {
+    "destination": "New Academic Building 003",
+    "correct_qr": "nab1_underground_floor_middle",
+    "route_file": "nab003.json"
+  },
+  {
+    "destination": "New Academic Building 004",
+    "correct_qr": "nab1_underground_floor_middle",
+    "route_file": "nab004.json"
+  },
+  {
+    "destination": "New Academic Building 005",
+    "correct_qr": "nab1_underground_floor_middle",
+    "route_file": "nab005.json"
+  },
+  {
+    "destination": "New Academic Building 006",
+    "correct_qr": "nab1_underground_floor_middle",
+    "route_file": "nab006.json"
+  },
+  {
+    "destination": "New Academic Building 007",
+    "correct_qr": "nab1_underground_floor_middle",
+    "route_file": "nab007.json"
+  },
+  {
+    "destination": "New Academic Building 008",
+    "correct_qr": "nab1_underground_floor_middle",
+    "route_file": "nab008.json"
+  },
+  {
+    "destination": "New Academic Building 011",
+    "correct_qr": "nab1_underground_floor_middle",
+    "route_file": "nab011.json"
+  },
+  {
+    "destination": "New Academic Building 012",
+    "correct_qr": "nab1_underground_floor_middle",
+    "route_file": "nab012.json"
+  },
+  {
+    "destination": "New Academic Building 013",
+    "correct_qr": "nab1_underground_floor_middle",
+    "route_file": "nab013.json"
+  },
+  {
+    "destination": "New Academic Building 014",
+    "correct_qr": "nab1_underground_floor_middle",
+    "route_file": "nab014.json"
+  },
+  {
+    "destination": "New Academic Building 015",
+    "correct_qr": "nab1_underground_floor_middle",
+    "route_file": "nab015.json"
+  },
+  {
+    "destination": "Accounting Office",
+    "correct_qr": "nab1_first_floor_middle",
+    "route_file": "nab_accounting_office.json"
+  },
+  {
+    "destination": "Admission Office",
+    "correct_qr": "nab1_first_floor_middle",
+    "route_file": "nab Admission Office.json"
+  },
+  {
+    "destination": "Archive Library",
+    "correct_qr": "nab1_first_floor_middle",
+    "route_file": "nab Archive Library 2.json"
+  },
+  {
+    "destination": "Auditor and Quality Assurance Office",
+    "correct_qr": "nab1_first_floor_middle",
+    "route_file": "nab auditor and quality assurance office.json"
+  },
+  {
+    "destination": "Basic Education Registrar's Office",
+    "correct_qr": "nab1_first_floor_middle",
+    "route_file": "nab_basic_ed_registrar_s_office.json"
+  },
+  {
+    "destination": "NAB Records Room",
+    "correct_qr": "nab1_first_floor_middle",
+    "route_file": "nab_records_room.json"
+  },
+  {
+    "destination": "Registrar's Office",
+    "correct_qr": "nab1_first_floor_middle",
+    "route_file": "nab_registrar_s_office.json"
+  },
+  {
+    "destination": "NAB Senior Highschool Library",
+    "correct_qr": "nab1_first_floor_middle",
+    "route_file": "nab_senior_highschool_library.json"
+  },
+  {
+    "destination": "Treasury",
+    "correct_qr": "nab1_first_floor_middle",
+    "route_file": "nab_treasury.json"
+  },
+  {
+    "destination": "New Academic Building 201",
+    "correct_qr": "nab1_second_floor_middle",
+    "route_file": "nab201.json"
+  },
+  {
+    "destination": "New Academic Building 202",
+    "correct_qr": "nab1_second_floor_middle",
+    "route_file": "nab202.json"
+  },
+  {
+    "destination": "New Academic Building 203",
+    "correct_qr": "nab1_second_floor_middle",
+    "route_file": "nab203.json"
+  },
+  {
+    "destination": "New Academic Building 204",
+    "correct_qr": "nab1_second_floor_middle",
+    "route_file": "nab204.json"
+  },
+  {
+    "destination": "New Academic Building 205",
+    "correct_qr": "nab1_second_floor_middle",
+    "route_file": "nab205.json"
+  },
+  {
+    "destination": "New Academic Building 206",
+    "correct_qr": "nab1_second_floor_middle",
+    "route_file": "nab206.json"
+  },
+  {
+    "destination": "New Academic Building 207",
+    "correct_qr": "nab1_second_floor_middle",
+    "route_file": "nab207.json"
+  },
+  {
+    "destination": "New Academic Building 208",
+    "correct_qr": "nab1_second_floor_middle",
+    "route_file": "nab208.json"
+  },
+  {
+    "destination": "New Academic Building 209",
+    "correct_qr": "nab1_second_floor_middle",
+    "route_file": "nab209.json"
+  },
+  {
+    "destination": "New Academic Building 210",
+    "correct_qr": "nab1_second_floor_middle",
+    "route_file": "nab210.json"
+  },
+  {
+    "destination": "New Academic Building 211",
+    "correct_qr": "nab1_second_floor_middle",
+    "route_file": "nab211.json"
+  },
+  {
+    "destination": "New Academic Building 212",
+    "correct_qr": "nab1_second_floor_middle",
+    "route_file": "nab212.json"
+  },
+  {
+    "destination": "New Academic Building 213",
+    "correct_qr": "nab1_second_floor_middle",
+    "route_file": "nab213.json"
+  },
+  {
+    "destination": "New Academic Building 301",
+    "correct_qr": "nab1_third_floor_middle",
+    "route_file": "nab301.json"
+  },
+  {
+    "destination": "New Academic Building 302",
+    "correct_qr": "nab1_third_floor_middle",
+    "route_file": "nab302.json"
+  },
+  {
+    "destination": "New Academic Building 303 Computer Lab 8",
+    "correct_qr": "nab1_third_floor_middle",
+    "route_file": "nab303 computer laboratory 8.json"
+  },
+  {
+    "destination": "New Academic Building 305 Computer Lab 9",
+    "correct_qr": "nab1_third_floor_middle",
+    "route_file": "nab305 computer laboratory 9.json"
+  },
+  {
+    "destination": "New Academic Building 306 Computer Lab 10",
+    "correct_qr": "nab1_third_floor_middle",
+    "route_file": "nab306 computer laboratory 10.json"
+  },
+  {
+    "destination": "New Academic Building 307 Computer Lab 11",
+    "correct_qr": "nab1_third_floor_middle",
+    "route_file": "nab307 computer laboratory 11.json"
+  },
+  {
+    "destination": "New Academic Building 308",
+    "correct_qr": "nab1_third_floor_middle",
+    "route_file": "nab308.json"
+  },
+  {
+    "destination": "New Academic Building 309",
+    "correct_qr": "nab1_third_floor_middle",
+    "route_file": "nab309.json"
+  },
+  {
+    "destination": "New Academic Building 310",
+    "correct_qr": "nab1_third_floor_middle",
+    "route_file": "nab310.json"
+  },
+  {
+    "destination": "New Academic Building 311",
+    "correct_qr": "nab1_third_floor_middle",
+    "route_file": "nab311.json"
+  },
+  {
+    "destination": "New Academic Building 312",
+    "correct_qr": "qr_nab3_third_floor",
+    "route_file": "nab room 312.json"
+  },
+  {
+    "destination": "New Academic Building 313",
+    "correct_qr": "nab1_third_floor_middle",
+    "route_file": "nab313.json"
+  },
+  {
+    "destination": "NAB Network And Technical Office",
+    "correct_qr": "nab1_third_floor_middle",
+    "route_file": "nab_network_and_technical_office.json"
+  },
+  {
+    "destination": "NAB ID Production & EdTech Office",
+    "correct_qr": "nab1_third_floor_middle",
+    "route_file": "nab_id_production_and_edtech_office.json"
+  },
+  {
+    "destination": "NAB Multimedia Studio",
+    "correct_qr": "nab1_third_floor_middle",
+    "route_file": "nab_multi_media_studio.json"
+  },
+  {
+    "destination": "New Academic Building 400",
+    "correct_qr": "nab1_fourth_floor_middle",
+    "route_file": "nab400.json"
+  },
+  {
+    "destination": "New Academic Building 401",
+    "correct_qr": "nab1_fourth_floor_middle",
+    "route_file": "nab401.json"
+  },
+  {
+    "destination": "New Academic Building 402",
+    "correct_qr": "nab1_fourth_floor_middle",
+    "route_file": "nab402.json"
+  },
+  {
+    "destination": "New Academic Building 403",
+    "correct_qr": "nab1_fourth_floor_middle",
+    "route_file": "nab403.json"
+  },
+
+  {
+    "destination": "New Academic Building 406",
+    "correct_qr": "nab1_fourth_floor_middle",
+    "route_file": "nab406.json"
+  },
+  {
+    "destination": "New Academic Building 407",
+    "correct_qr": "nab1_fourth_floor_middle",
+    "route_file": "nab407.json"
+  },
+  {
+    "destination": "New Academic Building 408",
+    "correct_qr": "nab1_fourth_floor_middle",
+    "route_file": "nab408.json"
+  },
+  {
+    "destination": "New Academic Building 409",
+    "correct_qr": "nab1_fourth_floor_middle",
+    "route_file": "nab409.json"
+  },
+  {
+    "destination": "New Academic Building 410",
+    "correct_qr": "nab1_fourth_floor_middle",
+    "route_file": "nab410.json"
+  },
+  {
+    "destination": "New Academic Building 411",
+    "correct_qr": "nab1_fourth_floor_middle",
+    "route_file": "nab411.json"
+  },
+  {
+    "destination": "New Academic Building 412",
+    "correct_qr": "nab1_fourth_floor_middle",
+    "route_file": "nab412.json"
+  },
+  {
+    "destination": "New Academic Building 413",
+    "correct_qr": "nab1_fourth_floor_middle",
+    "route_file": "nab413.json"
+  },
+
+  {
+    "destination": "New Academic Building 505",
+    "correct_qr": "nab1_fifth_floor_middle",
+    "route_file": "nab505.json"
+  },
+  {
+    "destination": "New Academic Building 506",
+    "correct_qr": "nab1_fifth_floor_middle",
+    "route_file": "nab506.json"
+  },
+  {
+    "destination": "New Academic Building 507",
+    "correct_qr": "nab1_fifth_floor_middle",
+    "route_file": "nab507.json"
+  },
+  {
+    "destination": "New Academic Building 508",
+    "correct_qr": "nab1_fifth_floor_middle",
+    "route_file": "nab508.json"
+  },
+  {
+    "destination": "New Academic Building 509",
+    "correct_qr": "nab1_fifth_floor_middle",
+    "route_file": "nab509.json"
+  },
+  {
+    "destination": "New Academic Building 510",
+    "correct_qr": "nab1_fifth_floor_middle",
+    "route_file": "nab510.json"
+  },
+  {
+    "destination": "New Academic Building 511",
+    "correct_qr": "nab1_fifth_floor_middle",
+    "route_file": "nab511.json"
+  },
+  {
+    "destination": "New Academic Building 512",
+    "correct_qr": "nab1_fifth_floor_middle",
+    "route_file": "nab512.json"
+  },
+  {
+    "destination": "New Academic Building 513",
+    "correct_qr": "nab1_fifth_floor_middle",
+    "route_file": "nab513.json"
+  },
+  {
+    "destination": "New Academic Building 601",
+    "correct_qr": "nab1_sixth_floor_middle",
+    "route_file": "nab601.json"
+  },
+  {
+    "destination": "New Academic Building 602",
+    "correct_qr": "nab1_sixth_floor_middle",
+    "route_file": "nab602.json"
+  },
+  {
+    "destination": "New Academic Building 603",
+    "correct_qr": "nab1_sixth_floor_middle",
+    "route_file": "nab603.json"
+  },
+  {
+    "destination": "New Academic Building 605",
+    "correct_qr": "nab1_sixth_floor_middle",
+    "route_file": "nab605.json"
+  },
+  {
+    "destination": "New Academic Building 606",
+    "correct_qr": "nab1_sixth_floor_middle",
+    "route_file": "nab606.json"
+  },
+  {
+    "destination": "New Academic Building 607",
+    "correct_qr": "nab1_sixth_floor_middle",
+    "route_file": "nab607.json"
+  },
+  {
+    "destination": "New Academic Building 608",
+    "correct_qr": "nab1_sixth_floor_middle",
+    "route_file": "nab608.json"
+  },
+  {
+    "destination": "New Academic Building 609",
+    "correct_qr": "nab1_sixth_floor_middle",
+    "route_file": "nab609.json"
+  },
+  {
+    "destination": "New Academic Building 610",
+    "correct_qr": "nab1_sixth_floor_middle",
+    "route_file": "nab610.json"
+  },
+  {
+    "destination": "Elementary 101",
+    "correct_qr": "qr_elem_first_floor",
+    "route_file": "elem101.json"
+  },
+  {
+    "destination": "Elementary 102",
+    "correct_qr": "qr_elem_first_floor",
+    "route_file": "elem102.json"
+  },
+  {
+    "destination": "Elementary 103",
+    "correct_qr": "qr_elem_first_floor",
+    "route_file": "elem103.json"
+  },
+  {
+    "destination": "Elementary 104",
+    "correct_qr": "qr_elem_first_floor",
+    "route_file": "elem104.json"
+  },
+  {
+    "destination": "Elementary 105",
+    "correct_qr": "qr_elem_first_floor",
+    "route_file": "elem105.json"
+  },
+  {
+    "destination": "Elementary 106",
+    "correct_qr": "qr_elementary_first_floor",
+    "route_file": "elem106.json"
+  },
+  {
+    "destination": "Elementary 106b",
+    "correct_qr": "qr_elementary_first_floor",
+    "route_file": "elem106b.json"
+  },
+  {
+    "destination": "Elementary 108",
+    "correct_qr": "qr_elem_first_floor",
+    "route_file": "elem108.json"
+  },
+  {
+    "destination": "Elementary 112",
+    "correct_qr": "qr_elem_first_floor_2",
+    "route_file": "elem112.json"
+  },
+  {
+    "destination": "Elementary Canteen",
+    "correct_qr": "qr_elem_first_floor_2",
+    "route_file": "elem canteen.json"
+  },
+  {
+    "destination": "Elementary 201",
+    "correct_qr": "qr_elem_second_floor",
+    "route_file": "elem201.json"
+  },
+  {
+    "destination": "Elementary 203",
+    "correct_qr": "qr_elem_second_floor",
+    "route_file": "elem203.json"
+  },
+  {
+    "destination": "Elementary 204",
+    "correct_qr": "qr_elem_second_floor",
+    "route_file": "elem204.json"
+  },
+  {
+    "destination": "Elementary 206",
+    "correct_qr": "qr_elem_second_floor",
+    "route_file": "elem206.json"
+  },
+  {
+    "destination": "Elementary 207",
+    "correct_qr": "qr_elem_second_floor",
+    "route_file": "elem207.json"
+  },
+  {
+    "destination": "Elementary 208",
+    "correct_qr": "qr_elem_second_floor",
+    "route_file": "elem208.json"
+  },
+  {
+    "destination": "Elementary 209",
+    "correct_qr": "qr_elem_second_floor_2",
+    "route_file": "elem209.json"
+  },
+  {
+    "destination": "Elementary 211",
+    "correct_qr": "qr_elem_second_floor_2",
+    "route_file": "elem211.json"
+  },
+  {
+    "destination": "Elementary 212",
+    "correct_qr": "qr_elem_second_floor_2",
+    "route_file": "elem212.json"
+  },
+  {
+    "destination": "Elementary 215",
+    "correct_qr": "qr_elem_second_floor_2",
+    "route_file": "elem215.json"
+  },
+  {
+    "destination": "Junior Highschool 201",
+    "correct_qr": "qr_jhs_second_floor",
+    "route_file": "jhs201.json"
+  },
+  {
+    "destination": "Junior Highschool 202",
+    "correct_qr": "qr_jhs_second_floor",
+    "route_file": "jhs202.json"
+  },
+  {
+    "destination": "Junior Highschool 203",
+    "correct_qr": "qr_jhs_second_floor",
+    "route_file": "jhs203.json"
+  },
+  {
+    "destination": "Junior Highschool 204",
+    "correct_qr": "qr_jhs_second_floor",
+    "route_file": "jhs204.json"
+  },
+  {
+    "destination": "Junior Highschool 205",
+    "correct_qr": "qr_jhs_second_floor",
+    "route_file": "jhs205.json"
+  },
+  {
+    "destination": "Junior Highschool 206",
+    "correct_qr": "qr_jhs_second_floor",
+    "route_file": "jhs206.json"
+  },
+  {
+    "destination": "Junior Highschool 207",
+    "correct_qr": "qr_jhs_second_floor",
+    "route_file": "jhs207.json"
+  },
+  {
+    "destination": "Junior Highschool 208",
+    "correct_qr": "qr_jhs_second_floor",
+    "route_file": "jhs208.json"
+  },
+  {
+    "destination": "Junior Highschool 209",
+    "correct_qr": "qr_jhs_second_floor",
+    "route_file": "jhs209.json"
+  },
+  {
+    "destination": "Junior Highschool 210",
+    "correct_qr": "qr_jhs_second_floor",
+    "route_file": "jhs210.json"
+  },
+  {
+    "destination": "Junior Highschool 302",
+    "correct_qr": "qr_jhs_third_floor",
+    "route_file": "jhs302.json"
+  },
+  {
+    "destination": "Junior Highschool 303",
+    "correct_qr": "qr_jhs_third_floor",
+    "route_file": "jhs303.json"
+  },
+  {
+    "destination": "Junior Highschool 304",
+    "correct_qr": "qr_jhs_third_floor",
+    "route_file": "jhs304.json"
+  },
+  {
+    "destination": "Junior Highschool 305",
+    "correct_qr": "qr_jhs_third_floor",
+    "route_file": "jhs305.json"
+  },
+  {
+    "destination": "Junior Highschool 306",
+    "correct_qr": "qr_jhs_third_floor",
+    "route_file": "jhs306.json"
+  },
+  {
+    "destination": "Junior Highschool 307",
+    "correct_qr": "qr_jhs_third_floor",
+    "route_file": "jhs307.json"
+  },
+  {
+    "destination": "Junior Highschool 308",
+    "correct_qr": "qr_jhs_third_floor",
+    "route_file": "jhs308.json"
+  },
+  {
+    "destination": "Junior Highschool 309",
+    "correct_qr": "qr_jhs_third_floor",
+    "route_file": "jhs309.json"
+  },
+  {
+    "destination": "Junior Highschool 310",
+    "correct_qr": "qr_jhs_third_floor",
+    "route_file": "jhs310.json"
+  },
+  {
+    "destination": "Junior Highschool 105 Computer Lab 4",
+    "correct_qr": "qr_jhs_1",
+    "route_file": "jhs105.json"
+  },
+  {
+    "destination": "Junior Highschool 106 Computer Lab 5",
+    "correct_qr": "qr_jhs_1",
+    "route_file": "jhs106.json"
+  },
+  {
+    "destination": "Junior Highschool 107 Computer Lab 6",
+    "correct_qr": "qr_jhs_1",
+    "route_file": "jhs107 computer laboratory.json"
+  },
+  {
+    "destination": "Junior Highschool 108 Computer Lab 7",
+    "correct_qr": "qr_jhs_1",
+    "route_file": "jhs108 computer laboratory.json"
+  },
+  {
+    "destination": "Senior Highschool 101",
+    "correct_qr": "qr_shs_first_floor",
+    "route_file": "shs101.json"
+  },
+  {
+    "destination": "Senior Highschool 102",
+    "correct_qr": "qr_shs_first_floor",
+    "route_file": "shs102.json"
+  },
+  {
+    "destination": "Senior Highschool 110",
+    "correct_qr": "qr_shs_first_floor",
+    "route_file": "shs110.json"
+  },
+  {
+    "destination": "Senior Highschool 202",
+    "correct_qr": "qr_shs_second_floor",
+    "route_file": "shs202.json"
+  },
+  {
+    "destination": "Senior Highschool 203",
+    "correct_qr": "qr_shs_second_floor",
+    "route_file": "shs203.json"
+  },
+  {
+    "destination": "Senior Highschool 204",
+    "correct_qr": "qr_shs_second_floor",
+    "route_file": "shs204.json"
+  },
+  {
+    "destination": "Senior Highschool 205",
+    "correct_qr": "qr_shs_second_floor",
+    "route_file": "shs205.json"
+  },
+  {
+    "destination": "Senior Highschool 206",
+    "correct_qr": "qr_shs_second_floor",
+    "route_file": "shs206.json"
+  },
+  {
+    "destination": "Senior Highschool 207",
+    "correct_qr": "qr_shs_second_floor",
+    "route_file": "shs207.json"
+  },
+  {
+    "destination": "Senior Highschool 301",
+    "correct_qr": "qr_shs_third_floor",
+    "route_file": "shs301.json"
+  },
+  {
+    "destination": "Senior Highschool 308",
+    "correct_qr": "qr_shs_third_floor",
+    "route_file": "shs308.json"
+  },
+  {
+    "destination": "Senior Highschool 309",
+    "correct_qr": "qr_shs_third_floor",
+    "route_file": "shs309.json"
+  },
+  {
+    "destination": "Senior Highschool 310",
+    "correct_qr": "qr_shs_third_floor",
+    "route_file": "shs310.json"
+  },
+  {
+    "destination": "Senior Highschool 311",
+    "correct_qr": "qr_shs_third_floor",
+    "route_file": "shs311.json"
+  },
+  {
+    "destination": "Senior Highschool 313",
+    "correct_qr": "qr_shs_third_floor",
+    "route_file": "shs313.json"
+  },
+  {
+    "destination": "Senior Highschool 314",
+    "correct_qr": "qr_shs_third_floor",
+    "route_file": "shs314.json"
+  },
+  {
+    "destination": "Senior Highschool 315",
+    "correct_qr": "qr_shs_third_floor",
+    "route_file": "shs315.json"
+  },
+  {
+    "destination": "Senior Highschool 12",
+    "correct_qr": "qr_shs_indoor_5",
+    "route_file": "shs12.json"
+  },
+  {
+    "destination": "Senior Highschool Room 101 (New)",
+    "correct_qr": "qr_shs_indoor",
+    "route_file": "shs room 101 new.json"
+  },
+  {
+    "destination": "Senior Highschool 110 (New)",
+    "correct_qr": "qr_shs_indoor",
+    "route_file": "shs110new.json"
+  },
+  {
+    "destination": "Senior Highschool 111",
+    "correct_qr": "qr_shs_indoor_3",
+    "route_file": "shs111.json"
+  }
+]

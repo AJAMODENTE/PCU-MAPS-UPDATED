@@ -1,0 +1,114 @@
+{
+  "version": 8,
+  "name": "PCU Campus Map Dark",
+  "sources": {
+    "pcu": {
+      "type": "vector",
+      "url": "mbtiles://pcu.mbtiles"
+    }
+  },
+  "glyphs": "asset://Open Sans Regular/Open Sans Regular/{range}.pbf",
+  "layers": [
+    {
+      "id": "background",
+      "type": "background",
+      "paint": {
+        "background-color": "#0b1120"
+      }
+    },
+    {
+      "id": "waterway",
+      "type": "line",
+      "source": "pcu",
+      "source-layer": "waterway",
+      "paint": {
+        "line-color": "#3b82f6",
+        "line-width": 1.2
+      }
+    },
+    {
+      "id": "transportation",
+      "type": "line",
+      "source": "pcu",
+      "source-layer": "transportation",
+      "paint": {
+        "line-color": "#4b5563",
+        "line-width": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          12,
+          1.5,
+          16,
+          4,
+          18,
+          8
+        ]
+      }
+    },
+    {
+      "id": "building",
+      "type": "fill",
+      "source": "pcu",
+      "source-layer": "building",
+      "paint": {
+        "fill-color": "#1d4ed8",
+        "fill-outline-color": "#0f172a"
+      }
+    },
+    {
+      "id": "3d-buildings",
+      "type": "fill-extrusion",
+      "source": "pcu",
+      "source-layer": "building",
+      "minzoom": 15,
+      "paint": {
+        "fill-extrusion-color": "#1d4ed8",
+        "fill-extrusion-height": ["get", "render_height"],
+        "fill-extrusion-base": ["get", "render_min_height"],
+        "fill-extrusion-opacity": 0.85
+      }
+    },
+    {
+      "id": "symbol-labels",
+      "type": "symbol",
+      "source": "pcu",
+      "source-layer": "labelpoints",
+      "minzoom": 0,
+      "filter": ["all", ["!=", ["get", "name"], "Shed"], ["!=", ["get", "name"], "Waiting Shed"]],
+      "layout": {
+        "text-field": "{name}",
+        "text-size": 18,
+        "text-font": ["Open Sans Regular"],
+        "text-anchor": "top",
+        "text-allow-overlap": true,
+        "icon-allow-overlap": true
+      },
+      "paint": {
+        "text-color": "#f8fafc",
+        "text-halo-color": "#0f172a",
+        "text-halo-width": 2
+      }
+    },
+    {
+      "id": "building-names",
+      "type": "symbol",
+      "source": "pcu",
+      "source-layer": "building",
+      "minzoom": 16,
+      "filter": ["!=", ["get", "name"], "Shed"],
+      "layout": {
+        "text-field": "{name}",
+        "text-size": 16,
+        "text-font": ["Open Sans Regular"],
+        "text-anchor": "center",
+        "text-allow-overlap": false
+      },
+      "paint": {
+        "text-color": "#e2e8f0",
+        "text-halo-color": "#0f172a",
+        "text-halo-width": 2
+      }
+    }
+  ]
+}
